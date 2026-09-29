@@ -1,0 +1,15 @@
+{
+  "name": "NeuroVista CareFlow — Clinical Dashboard",
+  "short_name": "CareFlow",
+  "description": "NeuroVista AI clinical dashboard — patient records, imaging, and the CareFlow AI agents.",
+  "start_url": "/clinical-dashboard.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f4c81",
+  "theme_color": "#0f4c81",
+  "icons": [
+    { "src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

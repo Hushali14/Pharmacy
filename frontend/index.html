@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="theme-color" content="#0d1117"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <title>NeuroVista AI</title>
+  <link rel="manifest" href="/manifest.json"/>
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png"/>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+    }
+  </script>
+  <link rel="stylesheet" href="static/css/style.css?v=3"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+
+<!-- LANDING SCREEN — first view for new visitors -->
+<main id="landing-screen" aria-labelledby="landing-title">
+  <nav class="landing-nav" aria-label="Main navigation">
+    <a class="brand-lockup" href="#landing-title" aria-label="NeuroVista home">
+      <span class="brand-mark">◒</span>
+      <span>Neuro<span>Vista</span></span>
+    </a>
+    <button id="landing-login-btn" class="landing-login-btn" type="button">Sign in <span>↗</span></button>
+  </nav>
+
+  <div class="landing-grid">
+    <section class="landing-copy">
+      <p class="eyebrow"><span class="eyebrow-dot"></span> NeuroVista Eye Care · Nagpur</p>
+      <h1 id="landing-title">Clearer care for<br/><em>growing eyes.</em></h1>
+      <p class="landing-lead">When a child’s vision changes, getting the right next step should feel simple. NeuroVista helps families prepare for a clinician-led eye care visit, from home.</p>
+      <div class="landing-actions">
+        <button id="landing-start-btn" class="landing-primary-btn" type="button">Start your care journey <span>→</span></button>
+        <span class="landing-note"><span class="note-lock">⌁</span> Private, guided, and built for families</span>
+      </div>
+      <div class="landing-language" aria-label="Choose language">
+        <span>Choose your language</span>
+        <div class="landing-language-options">
+          <button class="landing-lang-btn active" data-lang="en" type="button">English</button>
+          <button class="landing-lang-btn" data-lang="hi" type="button">हिंदी</button>
+          <button class="landing-lang-btn" data-lang="hinglish" type="button">Hinglish</button>
+        </div>
+      </div>
+      <div class="landing-proof" aria-label="What NeuroVista helps with">
+        <div><strong>01</strong><span>Understand<br/>your concern</span></div>
+        <div><strong>02</strong><span>Prepare for<br/>your appointment</span></div>
+        <div><strong>03</strong><span>Stay close to<br/>your care plan</span></div>
+      </div>
+    </section>
+
+    <section class="landing-visual" aria-label="NeuroVista care journey">
+      <div class="visual-orbit orbit-one"></div>
+      <div class="visual-orbit orbit-two"></div>
+      <div class="eye-illustration"><span class="eye-iris"></span><span class="eye-glint"></span></div>
+      <div class="floating-card card-signal"><span class="card-icon">⌁</span><span><small>YOUR NEXT STEP</small><strong>Guided, one question<br/>at a time</strong></span></div>
+      <div class="floating-card card-care"><span class="care-check">✓</span><span><small>FAMILY CARE</small><strong>For children<br/>and caregivers</strong></span></div>
+      <p class="visual-caption">A calmer way to begin<br/><strong>neuro-ophthalmic care</strong></p>
+    </section>
+  </div>
+
+  <div class="landing-footer"><span>Led by Dr. Trupti Kadam Lambat</span><span>English · हिंदी · Hinglish</span><span>All ages welcome</span></div>
+</main>
+
+<!-- AUTH SCREEN — basic login/signup, shown after the landing page -->
+<div id="auth-screen">
+  <div class="auth-card">
+    <div class="welcome-title" style="font-size:26px;margin-bottom:4px">Neuro<span>Vista</span> AI</div>
+    <p class="auth-sub">Sign in to book your eye care appointment</p>
+
+    <div class="auth-tabs">
+      <button class="auth-tab active" data-tab="login">Log In</button>
+      <button class="auth-tab" data-tab="signup">Sign Up</button>
+    </div>
+
+    <!-- Google / Phone OTP — the two options that work without a Gmail account,
+         shown above the password form since most rural patients will use one
+         of these instead. Buttons are disabled (with an explanatory title)
+         until firebase-config.js has real project keys filled in. -->
+    <div id="firebase-auth-options">
+      <button type="button" id="google-signin-btn" class="auth-submit-btn google-btn">
+        <span class="g-icon">G</span> Continue with Google
+      </button>
+
+      <div class="auth-divider"><span>or use your phone number</span></div>
+
+      <form id="phone-otp-request-form" class="auth-form" style="display:flex">
+        <input type="tel" id="phone-otp-number" placeholder="10-digit mobile number" autocomplete="tel" required/>
+        <button type="submit" class="auth-submit-btn">Send OTP</button>
+      </form>
+      <form id="phone-otp-verify-form" class="auth-form" style="display:none">
+        <input type="text" id="phone-otp-code" placeholder="Enter 6-digit OTP" inputmode="numeric" autocomplete="one-time-code" required/>
+        <button type="submit" class="auth-submit-btn">Verify &amp; Continue</button>
+        <button type="button" id="phone-otp-change-number" class="auth-tab" style="width:100%">Use a different number</button>
+      </form>
+      <!-- Invisible reCAPTCHA container Firebase Phone Auth requires -->
+      <div id="recaptcha-container"></div>
+
+      <div class="auth-divider"><span>or use a username &amp; password</span></div>
+    </div>
+
+    <!-- Log In -->
+    <form id="login-form" class="auth-form">
+      <input type="text" id="login-identifier" placeholder="Username, phone, or email" autocomplete="username" required/>
+      <input type="password" id="login-password" placeholder="Password" autocomplete="current-password" required/>
+      <button type="submit" class="auth-submit-btn">Log In</button>
+    </form>
+
+    <!-- Sign Up -->
+    <form id="signup-form" class="auth-form" style="display:none">
+      <input type="text" id="signup-username" placeholder="Choose a username" autocomplete="username" required/>
+      <input type="text" id="signup-contact" placeholder="Phone number or email" autocomplete="tel email" required/>
+      <input type="password" id="signup-password" placeholder="Choose a password (min 6 chars)" autocomplete="new-password" required/>
+      <button type="submit" class="auth-submit-btn">Sign Up</button>
+    </form>
+
+    <div id="auth-error" class="auth-error"></div>
+    <p class="auth-note">🔔 We'll use your phone/email to send your appointment confirmation.</p>
+  </div>
+</div>
+
+<!-- PATIENT DASHBOARD — returning users continue from their care profile -->
+<div id="status-screen" style="display:none">
+  <div class="dashboard-shell">
+    <header class="dashboard-header">
+      <div>
+        <p class="dashboard-kicker">NEUROVISTA CARE SPACE</p>
+        <h2>Good to see you, <span id="dashboard-user-name">there</span>.</h2>
+        <p id="status-summary">Loading your registration...</p>
+      </div>
+      <button id="dashboard-logout-btn" class="dashboard-logout" type="button">Sign out</button>
+    </header>
+    <div class="dashboard-layout">
+      <section class="dashboard-main">
+        <div class="dashboard-child-card">
+          <div class="dashboard-child-avatar">NV</div>
+          <div class="dashboard-child-copy"><span>ACTIVE CARE PROFILE</span><h3 id="dashboard-child-name">Your child</h3><p id="dashboard-child-meta">Registration in progress</p></div>
+          <span class="dashboard-status-pill" id="dashboard-status-pill">In progress</span>
+        </div>
+        <div class="dashboard-section-heading"><div><span>YOUR CARE PATH</span><h3>One calm step at a time</h3></div><strong id="dashboard-progress-label">1 of 6</strong></div>
+        <div class="dashboard-progress-track"><span id="dashboard-progress-bar"></span></div>
+        <div class="dashboard-steps" id="dashboard-steps">
+          <div class="dashboard-step active"><b>01</b><span>Registration</span></div><div class="dashboard-step"><b>02</b><span>Consent</span></div><div class="dashboard-step"><b>03</b><span>History</span></div><div class="dashboard-step"><b>04</b><span>Appointment</span></div><div class="dashboard-step"><b>05</b><span>Education</span></div>
+        </div>
+        <div class="dashboard-actions">
+          <button id="status-continue-btn" class="dashboard-primary-action" type="button"><span>Continue care journey</span><b>→</b></button>
+          <button id="status-download-btn" class="dashboard-secondary-action" type="button"><span>Download registration report</span><b>↓</b></button>
+        </div>
+      </section>
+      <aside class="dashboard-aside">
+        <div class="dashboard-note-card"><span class="dashboard-note-mark">✦</span><p>“The right preparation makes every appointment more useful.”</p><small>NEUROVISTA CARE TEAM</small></div>
+        <div class="dashboard-info-card"><span>NEED A FRESH START?</span><button id="status-new-btn" type="button">Register another child <b>↗</b></button></div>
+      </aside>
+    </div>
+  </div>
+</div>
+
+<!-- ────────────────────────────────────────────────────────────────────────── -->
+<!-- WELCOME SCREEN — shown on first load, auto voice greeting                  -->
+<!-- ────────────────────────────────────────────────────────────────────────── -->
+<div id="welcome-screen">
+
+  <div>
+    <div class="welcome-title">Neuro<span>Vista</span> AI</div>
+  </div>
+
+  <div class="welcome-clinic">
+    <strong>NeuroVista Eye Care</strong>
+    Dr. Trupti Kadam Lambat<br/>
+    Neuro · Squint · Comprehensive Ophthalmologist<br/>
+    Nagpur, Maharashtra
+  </div>
+
+  <div class="welcome-phone">
+    <div class="welcome-chat-preview">
+      <div class="wc-msg ai">
+        <div class="wc-avatar">🧠</div>
+        <div class="wc-bubble">Hi there! 👋 I'm <strong>NeuroVista AI</strong>, your virtual clinic assistant.</div>
+      </div>
+      <div class="wc-msg ai">
+        <div class="wc-avatar">🧠</div>
+        <div class="wc-bubble">I'll guide you through registration step by step — just like chatting with our front desk.</div>
+      </div>
+      <div class="wc-msg ai">
+        <div class="wc-avatar">🧠</div>
+        <div class="wc-bubble">👁️ Eye care for <strong>all ages</strong> — children, adults, and seniors. Tap below whenever you're ready.</div>
+      </div>
+    </div>
+  </div>
+
+  <button id="get-started-btn" class="get-started-btn">Get Started →</button>
+
+  <p class="welcome-lang-note">🌐 English by default — you can change the language anytime from the menu</p>
+</div>
+
+
+<!-- ────────────────────────────────────────────────────────────────────────── -->
+<!-- MAIN APP                                                                    -->
+<!-- ────────────────────────────────────────────────────────────────────────── -->
+
+<!-- Header -->
+<header>
+  <button id="menu-btn" title="Menu" aria-label="Menu">☰</button>
+  <div class="h-logo">🧠</div>
+  <div class="h-text">
+    <h1>Neuro<span>Vista</span> AI</h1>
+    <p>NeuroVista Eye Care · Dr. Trupti Kadam Lambat</p>
+  </div>
+  <div id="backend-dot" title="Backend status"></div>
+</header>
+
+<!-- Module progress bar -->
+<div id="module-bar"><!-- built by JS --></div>
+
+<!-- Age warning (hidden by default) -->
+<div id="age-warning"></div>
+
+<!-- MOBILE + DESKTOP layout -->
+<div id="app-layout">
+
+  <!-- Desktop Sidebar (hidden on mobile) -->
+  <div id="sidebar">
+
+    <div class="s-card">
+      <h3>🔐 Account</h3>
+      <div id="account-info" style="color:var(--muted);font-size:12px">Not logged in</div>
+      <button id="logout-btn" class="acct-logout-btn" style="margin-top:8px">Log out</button>
+    </div>
+
+    <div class="s-card">
+      <h3>👤 Patient Info</h3>
+      <div id="patient-info" style="color:var(--muted);font-size:12px">
+        Registration in progress...
+      </div>
+    </div>
+
+    <div class="s-card">
+      <h3>🌐 Language</h3>
+      <div class="lang-pills menu-lang-pills">
+        <button class="lang-pill menu-lang-pill" data-lang="en">🇬🇧 English</button>
+        <button class="lang-pill menu-lang-pill" data-lang="hi">🇮🇳 हिंदी</button>
+        <button class="lang-pill menu-lang-pill" data-lang="hinglish">🔀 Hinglish</button>
+      </div>
+    </div>
+
+    <div class="s-card">
+      <h3>🎨 Theme</h3>
+      <div class="lang-pills menu-theme-pills">
+        <button class="lang-pill menu-theme-pill" data-theme="dark">🌙 Dark</button>
+        <button class="lang-pill menu-theme-pill" data-theme="light">☀️ Light</button>
+      </div>
+    </div>
+
+    <div class="s-card">
+      <h3>🔊 Voice</h3>
+      <div class="voice-row">
+        <span>Auto-speak replies</span>
+        <label class="toggle">
+          <input type="checkbox" id="voice-toggle"/>
+          <span class="t-slider"></span>
+        </label>
+      </div>
+    </div>
+
+    <div class="s-card">
+      <h3>🔐 Privacy</h3>
+      <div class="privacy-list">
+        🔒 Data stored securely<br/>
+        🔑 AI key never in browser<br/>
+        👁️ All ages welcome<br/>
+        🩺 Clinical data: Doctor only<br/>
+        🪪 ID proof: verification only, restricted access
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Chat column -->
+  <div id="chat-column">
+
+    <!-- Messages -->
+    <div id="chat-box">
+      <div class="message assistant">
+        <div class="bubble">🙏 Welcome to NeuroVista Eye Care. Please select your language on the welcome screen.</div>
+        <span class="msg-time">Now</span>
+      </div>
+    </div>
+
+    <!-- Mic status -->
+    <div id="mic-status"></div>
+
+    <!-- Input -->
+    <div class="input-wrap">
+      <div class="input-row">
+        <textarea id="user-input" placeholder="Type or tap 🎙️ to speak..." rows="1" autocomplete="off" autocorrect="on" autocapitalize="sentences"></textarea>
+        <button class="icon-btn" id="voice-btn" title="Voice">🎙️</button>
+        <button class="icon-btn" id="send-btn" title="Send">➤</button>
+      </div>
+    </div>
+
+  </div><!-- /chat-column -->
+
+</div><!-- /app-layout -->
+
+
+<!-- Mobile: Info FAB + Bottom Sheet -->
+<button id="info-fab" title="Patient info">ℹ️</button>
+<div id="sheet-overlay"></div>
+
+<div id="info-sheet">
+  <div class="sheet-handle"></div>
+
+  <div class="sheet-section" id="account-section-mobile">
+    <h3>🔐 Account</h3>
+    <div id="account-info-mobile" style="color:var(--muted);font-size:12px">Not logged in</div>
+    <button id="logout-btn-mobile" class="acct-logout-btn" style="margin-top:8px">Log out</button>
+  </div>
+
+  <div class="sheet-section" id="patient-card-section">
+    <h3>👤 Patient Info</h3>
+    <div id="patient-info-mobile" style="color:var(--muted);font-size:12px">Registration in progress...</div>
+  </div>
+
+  <div class="sheet-section" id="telemedicine-panel" style="display:none">
+    <h3>🎥 Video Call</h3>
+    <p class="admin-muted">Choose a preferred time. If busy, the next available slot is assigned.</p>
+    <input type="datetime-local" id="patient-video-time"/>
+    <button class="btn-up" id="patient-video-schedule-btn">Schedule video session</button>
+    <div class="up-status" id="patient-video-status"></div>
+    <div id="patient-video-sessions" class="patient-video-sessions"></div>
+  </div>
+
+  <div class="sheet-section">
+    <h3>🌐 Language</h3>
+    <div class="lang-pills menu-lang-pills">
+      <button class="lang-pill menu-lang-pill" data-lang="en">🇬🇧 English</button>
+      <button class="lang-pill menu-lang-pill" data-lang="hi">🇮🇳 हिंदी</button>
+      <button class="lang-pill menu-lang-pill" data-lang="hinglish">🔀 Hinglish</button>
+    </div>
+  </div>
+
+  <div class="sheet-section">
+    <h3>🎨 Theme</h3>
+    <div class="lang-pills menu-theme-pills">
+      <button class="lang-pill menu-theme-pill" data-theme="dark">🌙 Dark</button>
+      <button class="lang-pill menu-theme-pill" data-theme="light">☀️ Light</button>
+    </div>
+  </div>
+
+  <div class="sheet-section">
+    <h3>🔊 Voice Settings</h3>
+    <div class="voice-row">
+      <span>Auto-speak AI replies</span>
+      <label class="toggle">
+        <input type="checkbox" id="voice-toggle-mobile"/>
+        <span class="t-slider"></span>
+      </label>
+    </div>
+  </div>
+
+  <div class="sheet-section">
+    <h3>🔐 Privacy</h3>
+    <div class="privacy-list">
+      🔒 Data stored securely on server<br/>
+      🔑 API key never sent to browser<br/>
+      👁️ All ages welcome<br/>
+      🩺 Clinical data: Doctor access only<br/>
+      🪪 ID proof: verification only, restricted access
+    </div>
+  </div>
+</div>
+
+<!-- Firebase (Google Sign-In + Phone OTP) — compat build, loaded before
+     app.js so firebase-client.js can use the global `firebase` object.
+     Only ~fills in real project keys in firebase-config.js; the app works
+     fine (password login only) if that file is left with placeholders. -->
+<script src="https://www.gstatic.com/firebasejs/10.13.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.1/firebase-auth-compat.js"></script>
+<script src="static/js/firebase-config.js"></script>
+<script src="static/js/firebase-client.js"></script>
+
+<script type="module" src="static/js/app.js?v=3"></script>
+
+<!-- Sync mobile voice toggle with desktop -->
+<script>
+  document.getElementById("voice-toggle-mobile")?.addEventListener("change", e => {
+    document.getElementById("voice-toggle").checked = e.target.checked;
+    document.getElementById("voice-toggle").dispatchEvent(new Event("change"));
+  });
+</script>
+
+</body>
+</html>

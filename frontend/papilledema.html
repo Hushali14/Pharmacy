@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="theme-color" content="#0a0e17"/>
+  <title>Papilledema Detection — NeuroVista AI</title>
+  <link rel="stylesheet" href="static/css/papilledema.css?v=3"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+<div class="pd-layout">
+
+  <!-- Sidebar -->
+  <aside class="pd-sidebar">
+    <div class="pd-brand">
+      <div class="pd-brand-icon">🧠</div>
+      <div>
+        <div class="pd-brand-name">NeuroVista AI</div>
+        <div class="pd-brand-sub" id="pd-model-version">Papilledema Detector</div>
+      </div>
+    </div>
+
+    <div class="pd-stat-card">
+      <div class="pd-stat-row"><span>Model</span><b id="pd-model-name">—</b></div>
+      <div class="pd-stat-row"><span>Architecture</span><b id="pd-model-arch">—</b></div>
+      <div class="pd-stat-row"><span>Input Size</span><b id="pd-model-input">—</b></div>
+    </div>
+
+    <div class="pd-section-label">CLASSES</div>
+    <div id="pd-classes"></div>
+
+    <a href="admin.html" class="pd-back-link">← Back to Patient List</a>
+  </aside>
+
+  <!-- Main -->
+  <main class="pd-main">
+    <header class="pd-header">
+      <div>
+        <h1>Papilledema Detection</h1>
+        <p id="pd-patient-bar">Loading patient…</p>
+      </div>
+    </header>
+
+    <p class="pd-desc">Upload a clear fundus / optic disc photo — the model will classify it as <b>Papilledema</b> or <b>Normal</b> and show a confidence score.</p>
+
+    <div class="pd-eye-select">
+      <span>Which eye is this photo of?</span>
+      <div class="pd-eye-pills">
+        <button type="button" class="pd-eye-pill active" data-eye="right">Right Eye</button>
+        <button type="button" class="pd-eye-pill" data-eye="left">Left Eye</button>
+        <button type="button" class="pd-eye-pill" data-eye="">Not sure</button>
+      </div>
+    </div>
+
+    <div id="pd-dropzone" class="pd-dropzone">
+      <div class="pd-upload-icon">⬆️</div>
+      <div class="pd-drop-title">Drag &amp; Drop Photo here</div>
+      <div class="pd-drop-sub">or click to browse · JPEG &amp; PNG supported</div>
+      <div class="pd-format-badges">
+        <span>JPEG</span><span>PNG</span><span>JPG</span>
+      </div>
+      <input type="file" id="pd-file-input" accept="image/*" capture="environment" hidden/>
+    </div>
+
+    <div id="pd-loading" class="pd-loading" style="display:none">
+      <div class="pd-spinner"></div>
+      <p>Analyzing image…</p>
+    </div>
+
+    <div id="pd-result" class="pd-result" style="display:none"></div>
+  </main>
+
+</div>
+
+<script type="module" src="static/js/papilledema.js?v=3"></script>
+</body>
+</html>

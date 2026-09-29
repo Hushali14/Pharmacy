@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="theme-color" content="#0d1117"/>
+  <title>NeuroVista AI — Doctor Exam</title>
+  <link rel="stylesheet" href="static/css/style.css?v=3"/>
+  <link rel="stylesheet" href="static/css/admin.css?v=3"/>
+  <link rel="stylesheet" href="static/css/exam.css?v=3"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="admin-body exam-body">
+
+<header class="admin-header">
+  <div class="admin-header-title">
+    <a href="admin.html" class="exam-back-link" title="Back to patient list">←</a>
+    <div>
+      <h2 id="exam-patient-name">Doctor Exam</h2>
+      <p id="exam-patient-meta">Loading patient…</p>
+    </div>
+  </div>
+  <button id="exam-theme-btn" class="admin-btn-ghost small" title="Switch dark/light mode">🌙</button>
+  <a id="exam-papilledema-link" class="admin-btn-ghost small" style="text-decoration:none">🧠 Papilledema Screening</a>
+  <button id="exam-pdf-btn" class="admin-btn-ghost small">📄 Exam PDF</button>
+  <button id="exam-manual-toggle-btn" class="admin-btn-ghost small">✍️ Manual Entry</button>
+</header>
+
+<!-- Standalone ID entry — doctor can jump straight in with just a patient ID,
+     without going through the patient list first. -->
+<div id="exam-id-gate" class="exam-panel exam-id-gate" style="display:none">
+  <h3>🔎 Enter Patient ID</h3>
+  <p class="admin-muted" style="margin:4px 0 14px">Data auto-fetches from the patient's registration record.</p>
+  <form id="exam-id-form" class="exam-id-form">
+    <input type="number" id="exam-id-input" placeholder="Patient ID (e.g. 12)" required min="1"/>
+    <button type="submit" class="admin-btn-ghost">Fetch</button>
+  </form>
+  <div id="exam-id-error" class="admin-error"></div>
+</div>
+
+<div class="exam-layout" id="exam-main-layout" style="display:none">
+
+  <!-- Voice capture panel -->
+  <div class="exam-panel exam-voice-panel">
+    <div class="exam-mic-wrap">
+      <button id="exam-mic-btn" class="exam-mic-btn" title="Tap to speak a finding">🎙️</button>
+      <p id="exam-mic-status" class="exam-mic-status">Tap the mic and speak a finding — e.g. "left ka vision 6/9, right ka 6/6"</p>
+    </div>
+
+    <div id="exam-log" class="exam-log">
+      <!-- AI confirmation bubbles appended here by exam.js -->
+    </div>
+  </div>
+
+  <!-- Manual entry panel (hidden by default) -->
+  <div class="exam-panel exam-manual-panel" id="exam-manual-panel" style="display:none">
+    <h3>✍️ Manual Entry</h3>
+    <form id="exam-manual-form">
+      <input type="text" id="manual-field" list="exam-field-suggestions" placeholder="Field (e.g. Vision Unaided Distance) — or type 'Fundus' for all sub-fields" required/>
+      <datalist id="exam-field-suggestions"></datalist>
+      <div class="exam-manual-row" id="manual-single-row">
+        <input type="text" id="manual-right" placeholder="Right eye"/>
+        <input type="text" id="manual-left" placeholder="Left eye"/>
+      </div>
+      <button type="submit" class="admin-btn-ghost" id="manual-save-btn">Save Finding</button>
+    </form>
+
+    <!-- Shown instead of the form above when the doctor picks a group like 'Fundus' -->
+    <div id="manual-group-panel" style="display:none">
+      <p class="admin-muted" style="margin:4px 0 10px">Fill in whichever Fundus sub-fields apply, then save them all at once.</p>
+      <div id="manual-group-rows"></div>
+      <button type="button" id="manual-group-save-btn" class="admin-btn-ghost" style="margin-top:8px">Save All</button>
+      <button type="button" id="manual-group-cancel-btn" class="admin-btn-ghost small" style="margin-top:6px">← Back to single field</button>
+    </div>
+  </div>
+
+  <!-- 9-Gaze photo grid — upload/capture in any order, AI auto-places each
+       photo in its correct grid cell based on gaze direction -->
+  <div class="exam-panel exam-gaze-panel">
+    <div class="admin-panel-head">
+      <h3>👀 9-Gaze Photos</h3>
+      <label class="admin-btn-ghost small exam-gaze-upload-btn">
+        📷 Add Photo
+        <input type="file" id="gaze-file-input" accept="image/*" capture="environment" multiple hidden/>
+      </label>
+    </div>
+    <p class="admin-muted" style="margin:2px 0 12px">Tap "Add Photo" to upload any-order (AI auto-places it) — or tap any grid cell directly to add/replace that exact position yourself.</p>
+    <p id="gaze-upload-status" class="admin-muted" style="display:none"></p>
+    <div id="gaze-grid" class="exam-gaze-grid"></div>
+    <input type="file" id="gaze-cell-input" accept="image/*" capture="environment" hidden/>
+
+    <!-- Tap-to-recenter overlay: shown when a doctor taps an already-placed
+         photo, to adjust which part of it shows in the square grid cell -->
+    <div id="gaze-recenter-modal" class="gaze-recenter-modal" style="display:none">
+      <div class="gaze-recenter-inner">
+        <p class="gaze-recenter-hint">👇 Click and hold the box below, then move your mouse up/down to slide it</p>
+        <div id="gaze-crop-stage" class="gaze-crop-stage">
+          <img id="gaze-recenter-img" alt="Drag the box to set eye position"/>
+          <div id="gaze-crop-box" class="gaze-crop-box">
+            <div class="gaze-crop-handle">⇕ DRAG</div>
+          </div>
+        </div>
+        <div class="gaze-nudge-row">
+          <button id="gaze-nudge-up" type="button" class="admin-btn-ghost small">▲ Move Up</button>
+          <button id="gaze-nudge-down" type="button" class="admin-btn-ghost small">▼ Move Down</button>
+        </div>
+        <div class="gaze-recenter-actions">
+          <button id="gaze-recenter-close" class="admin-btn-ghost small">Cancel</button>
+          <button id="gaze-recenter-confirm" class="admin-btn-ghost small gaze-confirm-btn">✓ Confirm Crop</button>
+        </div>
+      </div>
+    </div>
+    <button id="gaze-pdf-btn" class="admin-btn-ghost small" style="margin-top:12px">📄 Download Gaze Grid PDF</button>
+  </div>
+
+  <!-- Captured findings table -->
+  <div class="exam-panel exam-findings-panel">
+    <div class="admin-panel-head">
+      <h3>📋 Captured Findings</h3>
+      <button id="exam-refresh-btn" class="admin-btn-ghost small">⟳ Refresh</button>
+    </div>
+    <div id="exam-findings-table">
+      <p class="admin-muted">No findings captured yet.</p>
+    </div>
+  </div>
+
+</div>
+
+<script type="module" src="static/js/exam.js?v=3"></script>
+</body>
+</html>

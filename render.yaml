@@ -1,0 +1,38 @@
+# NeuroVista AI — Render Deployment
+# Single service: FastAPI serves both backend API + frontend static files
+# NOTE: pick a plan with at least 1GB RAM if using the Papilledema
+# screening feature (TensorFlow + EfficientNetB3 need the headroom).
+
+services:
+  - type: web
+    name: neurovista-ai
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    # Persistent disk for SQLite DB + uploaded files
+    disk:
+      name: neurovista-data
+      mountPath: /opt/render/project/src
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: GROQ_API_KEY
+        sync: false           # ← Add in Render dashboard manually
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ADMIN_USERNAME
+        sync: false           # ← Add in Render dashboard manually
+      - key: ADMIN_PASSWORD
+        sync: false           # ← Add in Render dashboard manually
+      - key: GMAIL_USER
+        sync: false           # ← Optional, for booking confirmation emails
+      - key: GMAIL_APP_PASSWORD
+        sync: false           # ← Optional, for booking confirmation emails
+      - key: DB_NAME
+        value: /opt/render/project/src/neurovista.db
+      - key: UPLOAD_FOLDER
+        value: /opt/render/project/src/uploads
+      - key: PORT
+        value: "10000"

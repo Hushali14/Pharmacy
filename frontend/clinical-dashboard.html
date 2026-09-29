@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>NeuroVista AI — Clinical Dashboard</title>
+<link rel="stylesheet" href="static/css/clinical-dashboard.css"/>
+
+<!-- PWA: makes this installable as an app icon (Chrome "Add to Home
+     Screen", or a real .apk via PWABuilder.com pointed at this URL) -->
+<link rel="manifest" href="/dashboard-manifest.json"/>
+<meta name="theme-color" content="#0f4c81"/>
+<link rel="apple-touch-icon" href="/static/icons/icon-192.png"/>
+<script>
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+  }
+</script>
+</head>
+<body>
+
+<!-- ── Login ────────────────────────────────────────────────────────── -->
+<div id="cd-login" class="cd-login-screen">
+  <div class="cd-login-card">
+    <div class="cd-logo">🧠 NeuroVista AI</div>
+    <div class="cd-tagline">Integrated AI Platform for Neuro-Ophthalmology &amp; Neurodevelopment Care</div>
+    <input id="cd-username" placeholder="Doctor username" autocomplete="username"/>
+    <input id="cd-password" type="password" placeholder="Password" autocomplete="current-password"/>
+    <button id="cd-login-btn" class="cd-btn-primary">Log In</button>
+    <div id="cd-login-error" class="cd-error"></div>
+  </div>
+</div>
+
+<!-- ── Dashboard shell (tablet UI) ──────────────────────────────────── -->
+<div id="cd-app" class="cd-app" style="display:none">
+
+  <!-- Sidebar -->
+  <aside class="cd-sidebar">
+    <div class="cd-brand">
+      <span class="cd-brand-icon">🧠</span>
+      <div>
+        <div class="cd-brand-title">NeuroVista AI</div>
+        <div class="cd-brand-sub">AI-Powered Neuro-Ophthalmology</div>
+      </div>
+    </div>
+    <nav class="cd-nav">
+      <button class="cd-nav-item active" data-view="dashboard"><span>📊</span> Dashboard</button>
+      <button class="cd-nav-item" data-view="patients"><span>🧑‍🤝‍🧑</span> Patients</button>
+      <button class="cd-nav-item" data-view="imaging"><span>👁️</span> Imaging</button>
+      <button class="cd-nav-item" data-view="careflow"><span>🗂️</span> CareFlow</button>
+      <button class="cd-nav-item" data-view="telemedicine"><span>💬</span> Telemedicine</button>
+      <button class="cd-nav-item" data-view="reports"><span>📄</span> Reports</button>
+      <button class="cd-nav-item" data-view="registry"><span>📈</span> Registry</button>
+      <button class="cd-nav-item" data-view="settings"><span>⚙️</span> Settings</button>
+    </nav>
+    <button id="cd-logout-btn" class="cd-nav-item cd-logout">🚪 Log Out</button>
+  </aside>
+
+  <!-- Main -->
+  <div class="cd-main">
+    <header class="cd-topbar">
+      <div class="cd-topbar-title" id="cd-view-title">NeuroVista Tab</div>
+      <div class="cd-topbar-right">
+        <input id="cd-global-search" type="search" placeholder="🔍 Search patient name or ID…" class="cd-global-search"/>
+        <select id="cd-patient-picker"><option value="">Select patient…</option></select>
+        <span class="cd-icon-btn">📶</span>
+        <span class="cd-icon-btn">🔔<span class="cd-badge" id="cd-notif-badge">0</span></span>
+        <span class="cd-icon-btn">👤</span>
+      </div>
+    </header>
+
+    <main class="cd-content">
+
+      <!-- ═══ DASHBOARD ═══ -->
+      <section id="cd-view-dashboard" class="cd-view">
+        <h2 class="cd-section-title">AI Dashboard</h2>
+        <div id="cd-no-patient" class="cd-empty-state">Select a patient above to load their AI dashboard.</div>
+
+        <div id="cd-dashboard-grid" class="cd-dashboard-grid" style="display:none">
+          <!-- Patient card -->
+          <div class="cd-card cd-patient-card">
+            <div class="cd-avatar">👤</div>
+            <div>
+              <div id="cd-patient-name" class="cd-patient-name">—</div>
+              <div id="cd-patient-meta" class="cd-patient-meta">—</div>
+            </div>
+          </div>
+
+          <!-- Risk score -->
+          <div class="cd-card cd-risk-card">
+            <div class="cd-card-label">Risk Score</div>
+            <svg viewBox="0 0 120 70" class="cd-gauge">
+              <path d="M10,60 A50,50 0 0,1 110,60" class="cd-gauge-bg"/>
+              <path id="cd-gauge-fill" d="M10,60 A50,50 0 0,1 110,60" class="cd-gauge-fill"/>
+            </svg>
+            <div id="cd-risk-pct" class="cd-risk-pct">--%</div>
+            <div id="cd-risk-label" class="cd-risk-label">—</div>
+          </div>
+
+          <!-- AI Findings -->
+          <div class="cd-card cd-findings-card">
+            <div class="cd-card-label">AI Findings</div>
+            <ul id="cd-findings-list" class="cd-bullet-list"><li class="cd-muted">No findings yet</li></ul>
+          </div>
+
+          <!-- Imaging overview -->
+          <div class="cd-card cd-imaging-card">
+            <div class="cd-card-label">Imaging Overview</div>
+            <div class="cd-imaging-thumbs">
+              <div class="cd-thumb" id="cd-thumb-fundus"><div class="cd-thumb-box">👁️</div><span>Fundus</span></div>
+              <div class="cd-thumb cd-thumb-disabled" data-coming-soon="OCT imaging"><div class="cd-thumb-box">📈</div><span>OCT</span></div>
+              <div class="cd-thumb cd-thumb-disabled" data-coming-soon="VEP (Visual Evoked Potential)"><div class="cd-thumb-box">〰️</div><span>VEP</span></div>
+              <div class="cd-thumb cd-thumb-disabled" data-coming-soon="MRI Brain imaging"><div class="cd-thumb-box">🧠</div><span>MRI</span></div>
+            </div>
+          </div>
+
+          <!-- AI Suggestions -->
+          <div class="cd-card cd-suggestions-card">
+            <div class="cd-card-label">AI Suggestions <span id="cd-suggestions-loading" class="cd-muted"></span></div>
+            <ul id="cd-suggestions-list" class="cd-bullet-list"><li class="cd-muted">Click "Refresh Insights" to generate</li></ul>
+            <button id="cd-refresh-insights-btn" class="cd-btn-secondary">Refresh Insights</button>
+          </div>
+
+          <!-- Action buttons -->
+          <div class="cd-card cd-actions-card">
+            <button id="cd-view-report-btn" class="cd-btn-action">📄 View Report</button>
+            <button id="cd-teleconsult-btn" class="cd-btn-action" data-coming-soon="Teleconsult">💬 Teleconsult</button>
+            <button id="cd-careplan-btn" class="cd-btn-action" data-coming-soon="Care Plan builder">🗂️ Care Plan</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══ PATIENTS ═══ -->
+      <section id="cd-view-patients" class="cd-view" style="display:none">
+        <h2 class="cd-section-title">Patients</h2>
+        <div class="cd-patients-layout">
+          <div id="cd-patients-table" class="cd-table-wrap"></div>
+          <div id="cd-patient-detail-panel" class="cd-card cd-patient-detail">
+            <div class="cd-empty-state">Select a patient from the list to view their full record.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══ IMAGING ═══ -->
+      <section id="cd-view-imaging" class="cd-view" style="display:none">
+        <h2 class="cd-section-title">Imaging AI</h2>
+        <div class="cd-placeholder-grid">
+          <a href="papilledema.html" class="cd-placeholder-card cd-placeholder-active">
+            <div class="cd-placeholder-icon">👁️</div>
+            <div class="cd-placeholder-title">Fundus / Papilledema Screening</div>
+            <div class="cd-placeholder-desc">Live — open the AI screening tool</div>
+          </a>
+          <div class="cd-placeholder-card" data-coming-soon="OCT imaging integration">
+            <div class="cd-placeholder-icon">📈</div>
+            <div class="cd-placeholder-title">OCT</div>
+            <div class="cd-placeholder-desc">Coming soon</div>
+          </div>
+          <div class="cd-placeholder-card" data-coming-soon="Visual Function testing module">
+            <div class="cd-placeholder-icon">🔎</div>
+            <div class="cd-placeholder-title">Visual Function</div>
+            <div class="cd-placeholder-desc">Coming soon</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══ CAREFLOW ═══ -->
+      <section id="cd-view-careflow" class="cd-view" style="display:none">
+        <h2 class="cd-section-title">CareFlow — Agent Command Center</h2>
+        <p class="cd-muted" style="margin-top:-8px">
+          Everything the 13 CareFlow agents have done for the selected patient, and the clinic-wide agent health —
+          all fully automatic, shown here for your review/approval.
+        </p>
+
+        <div class="cd-card" style="margin-bottom:16px">
+          <div class="cd-card-label">🧠 Agent Health Monitor (A40) — clinic-wide</div>
+          <div id="cf-agent-health" class="cd-muted">Loading…</div>
+        </div>
+
+        <div id="cf-no-patient" class="cd-muted" style="margin:24px 0">Select a patient above to see their CareFlow activity.</div>
+
+        <div id="cf-patient-content" style="display:none">
+          <div class="cd-card" style="margin-bottom:16px">
+            <div class="cd-card-label">📜 Orchestrator Activity (A39) — what the agents did, automatically, in order</div>
+            <div id="cf-orchestrator-events" class="cd-muted">Loading…</div>
+          </div>
+
+          <div class="cd-placeholder-grid" style="margin-bottom:16px">
+            <div class="cd-card">
+              <div class="cd-card-label">⚠️ Open Care Gaps (A12)</div>
+              <div id="cf-care-gaps" class="cd-muted">Loading…</div>
+            </div>
+            <div class="cd-card">
+              <div class="cd-card-label">✉️ Referrals (A11) — draft, needs your approval</div>
+              <div id="cf-referrals" class="cd-muted">Loading…</div>
+            </div>
+            <div class="cd-card">
+              <div class="cd-card-label">💊 Medications & Reminders (A04)</div>
+              <div id="cf-medications" class="cd-muted">Loading…</div>
+            </div>
+          </div>
+
+          <div class="cd-card" style="margin-bottom:16px">
+            <div class="cd-card-label">📝 AI-Drafted SOAP Notes (A09) — needs your approval before it's official</div>
+            <div id="cf-soap-notes" class="cd-muted">Loading…</div>
+          </div>
+
+          <div class="cd-card">
+            <div class="cd-card-label">🔍 Shared Context Graph (A41) — everything every agent knows about this patient</div>
+            <button id="cf-view-context-btn" class="cd-btn-secondary">View full context JSON</button>
+            <pre id="cf-context-json" style="display:none; max-height:300px; overflow:auto; font-size:12px; margin-top:8px"></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══ TELEMEDICINE ═══ -->
+      <section id="cd-view-telemedicine" class="cd-view" style="display:none">
+        <h2 class="cd-section-title">Telemedicine</h2>
+
+        <!-- Real feature, ported over from admin.html — patient/time picker,
+             auto-assigns the next free 30-min slot if the requested time is
+             taken, and lists upcoming sessions with a join link. -->
+        <div class="cd-card" style="max-width:560px; margin-bottom:16px">
+          <div class="cd-card-label">🎥 Schedule Video Session</div>
+          <form id="cd-video-form" class="cd-form">
+            <select id="cd-video-patient" required><option value="">Select patient…</option></select>
+            <input id="cd-video-time" type="datetime-local" required/>
+            <button type="submit" class="cd-btn-primary">Schedule Video Call</button>
+          </form>
+          <div id="cd-video-status" class="cd-muted" style="margin-top:8px"></div>
+        </div>
+
+        <div class="cd-card" style="max-width:560px; margin-bottom:16px">
+          <div class="cd-card-label">Upcoming Sessions</div>
+          <ul id="cd-video-sessions-list" class="cd-bullet-list"><li class="cd-muted">Loading…</li></ul>
+        </div>
+
+        <div class="cd-placeholder-grid">
+          <div class="cd-placeholder-card" data-coming-soon="Specialist Access network"><div class="cd-placeholder-icon">🩺</div><div class="cd-placeholder-title">Specialist Access</div><div class="cd-placeholder-desc">Coming soon</div></div>
+          <div class="cd-placeholder-card" data-coming-soon="Care Collaboration board"><div class="cd-placeholder-icon">🤝</div><div class="cd-placeholder-title">Care Collaboration</div><div class="cd-placeholder-desc">Coming soon</div></div>
+        </div>
+      </section>
+
+      <!-- ═══ REPORTS ═══ -->
+      <section id="cd-view-reports" class="cd-view" style="display:none">
+        <h2 class="cd-section-title">Reports</h2>
+        <div id="cd-no-patient-reports" class="cd-empty-state">Select a patient from the top bar to see their reports.</div>
+        <div id="cd-reports-actions" class="cd-placeholder-grid" style="display:none">
+          <button class="cd-placeholder-card cd-placeholder-active" id="cd-report-registration-btn">
+            <div class="cd-placeholder-icon">🪪</div><div class="cd-placeholder-title">Registration Report</div><div class="cd-placeholder-desc">Download PDF</div>
+          </button>
+          <button class="cd-placeholder-card cd-placeholder-active" id="cd-report-exam-btn">
+            <div class="cd-placeholder-icon">🩺</div><div class="cd-placeholder-title">Exam Report</div><div class="cd-placeholder-desc">Download PDF</div>
+          </button>
+          <button class="cd-placeholder-card cd-placeholder-active" id="cd-report-gaze-btn">
+            <div class="cd-placeholder-icon">👁️</div><div class="cd-placeholder-title">Gaze Photos Report</div><div class="cd-placeholder-desc">Download PDF</div>
+          </button>
+        </div>
+      </section>
+
+      <!-- ═══ REGISTRY ═══ -->
+      <section id="cd-view-registry" class="cd-view" style="display:none">
+        <h2 class="cd-section-title">Registry</h2>
+        <div class="cd-dashboard-grid">
+          <div class="cd-card">
+            <div class="cd-card-label">Total Patients Registered</div>
+            <div id="cd-stat-total" class="cd-big-stat">—</div>
+          </div>
+          <div class="cd-card">
+            <div class="cd-card-label">Registered Today</div>
+            <div id="cd-stat-today" class="cd-big-stat">—</div>
+          </div>
+          <div class="cd-card" data-coming-soon="Population-level AI analytics &amp; insights">
+            <div class="cd-card-label">AI Insights</div>
+            <div class="cd-big-stat">Coming soon</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══ SETTINGS ═══ -->
+      <section id="cd-view-settings" class="cd-view" style="display:none">
+        <h2 class="cd-section-title">Settings</h2>
+        <div class="cd-card" style="max-width:400px; margin-bottom:16px">
+          <div class="cd-card-label">Logged in as</div>
+          <div id="cd-settings-username" class="cd-big-stat" style="font-size:20px">—</div>
+          <button id="cd-settings-logout-btn" class="cd-btn-primary" style="margin-top:16px">Log Out</button>
+        </div>
+
+        <!-- Device Connectivity — Bluetooth / WiFi device pairing. Real
+             pairing (Web Bluetooth); automatically reading a specific
+             device's measurements depends on that device's own protocol,
+             so the doctor reviews values before they're saved/reported. -->
+        <div class="cd-card" style="max-width:560px">
+          <div class="cd-card-label">🔌 Device Connectivity</div>
+          <p class="cd-muted" style="margin:0 0 14px; font-size:12px; line-height:1.5">
+            Works in Chrome/Edge (desktop &amp; Android) over HTTPS. Not supported in Safari —
+            an iPad/iPhone needs the native app version (via Capacitor) for Bluetooth.
+            Pairing is real; automatically reading a specific device's measurements
+            depends on that device's own protocol, so review values below before saving.
+          </p>
+
+          <div class="cd-device-row">
+            <button id="cd-bt-connect-btn" class="cd-btn-secondary" type="button">🔵 Connect Bluetooth Device</button>
+            <span id="cd-bt-status" class="cd-muted">Not connected</span>
+          </div>
+
+          <div class="cd-device-row" style="margin-top:10px">
+            <input id="cd-wifi-ip" placeholder="Device IP (e.g. 192.168.1.50)" style="flex:1"/>
+            <button id="cd-wifi-test-btn" class="cd-btn-secondary" type="button">📶 Test WiFi Device</button>
+          </div>
+          <div id="cd-wifi-status" class="cd-muted" style="margin-top:6px"></div>
+
+          <div class="cd-card-label" style="margin-top:18px">Readings for Selected Patient</div>
+          <ul id="cd-readings-list" class="cd-bullet-list" style="margin-bottom:10px"><li class="cd-muted">No readings added yet</li></ul>
+          <form id="cd-add-reading-form" class="cd-form">
+            <input id="cd-reading-field" placeholder="Field name (e.g. IOP, Refraction)" required/>
+            <input id="cd-reading-right" placeholder="Right eye value"/>
+            <input id="cd-reading-left" placeholder="Left eye value"/>
+            <button type="submit" class="cd-btn-secondary">+ Add Reading</button>
+          </form>
+          <button id="cd-generate-report-btn" class="cd-btn-primary" style="margin-top:12px; width:100%">
+            📄 Generate &amp; Save Report to Patient
+          </button>
+          <div id="cd-report-status" class="cd-muted" style="margin-top:8px"></div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<!-- ── Coming soon toast ────────────────────────────────────────────── -->
+<div id="cd-toast" class="cd-toast"></div>
+
+<script type="module" src="static/js/clinical-dashboard.js"></script>
+</body>
+</html>

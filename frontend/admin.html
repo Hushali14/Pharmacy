@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="theme-color" content="#0d1117"/>
+  <title>NeuroVista AI — Doctor Panel</title>
+  <link rel="stylesheet" href="static/css/style.css?v=3"/>
+  <link rel="stylesheet" href="static/css/admin.css?v=5"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="admin-body">
+
+<!-- Login screen -->
+<div id="admin-login">
+  <button id="admin-theme-btn-login" class="admin-theme-btn-corner" title="Switch dark/light mode">🌙</button>
+  <div class="admin-login-card">
+    <div class="admin-brand-mark">NV<span>+</span></div>
+    <p class="admin-kicker">NEURO-OPHTHALMOLOGY PLATFORM</p>
+    <h1>NeuroVista AI</h1>
+    <p class="admin-sub">Clinical command center for intelligent patient care</p>
+    <input type="text" id="admin-username" placeholder="Username" autocomplete="username"/>
+    <input type="password" id="admin-password" placeholder="Admin password" autocomplete="current-password"/>
+    <button id="admin-login-btn">Log in</button>
+    <div id="admin-login-error" class="admin-error"></div>
+  </div>
+</div>
+
+<!-- Main admin dashboard (hidden until login succeeds) -->
+<div id="admin-dashboard" style="display:none">
+
+  <header class="admin-header">
+    <div class="admin-header-title">
+      <span class="admin-logo-sm">NV<span>+</span></span>
+      <div>
+        <p class="admin-kicker">CLINICAL DECISION SUPPORT</p>
+        <h2>NeuroVista <b>AI</b></h2>
+        <p>Little Angels Eye Clinic · Dr. Trupti Kadam Lambat</p>
+      </div>
+    </div>
+    <div class="admin-header-actions">
+      <span class="admin-live"><i></i> System online</span>
+      <label class="global-search"><span>⌕</span><input id="admin-global-search" type="search" placeholder="Search patient name or ID" autocomplete="off"/><kbd>⌘ K</kbd></label>
+      <button id="admin-theme-btn" class="admin-icon-btn" title="Switch dark/light mode">🌙</button>
+      <button id="admin-logout-btn" class="admin-btn-ghost">Log out</button>
+    </div>
+    <div class="admin-stats">
+      <div class="admin-stat-pill"><span id="stat-total">–</span><small>Registered patients</small></div>
+      <div class="admin-stat-pill new" id="stat-today-pill"><span id="stat-today">–</span><small>New today</small></div>
+    </div>
+  </header>
+
+  <main class="admin-main">
+    <div class="admin-console">
+      <aside class="admin-sidebar" aria-label="Doctor panel navigation">
+        <div class="sidebar-label">WORKSPACE</div>
+        <button class="sidebar-link active" data-admin-view="overview"><span>⌂</span> Dashboard</button>
+        <button class="sidebar-link" data-admin-view="search"><span>⌕</span> Patient Search</button>
+        <button class="sidebar-link" data-admin-view="billing"><span>₹</span> Billing</button>
+        <div class="sidebar-divider"></div>
+        <div class="sidebar-label">TOOLS</div>
+        <button class="sidebar-link" data-admin-view="clinical"><span>◈</span> Clinical Intake</button>
+        <button class="sidebar-link" data-admin-view="documents"><span>▣</span> Documents</button>
+        <button class="sidebar-link" data-admin-view="appointments"><span>◷</span> Appointments</button>
+        <div class="sidebar-foot"><span class="admin-live"><i></i> Secure workspace</span><small>Doctor access only</small></div>
+      </aside>
+      <div class="admin-content">
+        <section class="admin-view" data-view="overview">
+    <section class="admin-workspace">
+      <div class="workspace-heading">
+        <div><p class="admin-kicker">HOSPITAL COMMAND CENTER</p><h1>Clinical operations dashboard</h1><p>Select a patient to review records, run examinations, and prepare the next clinical action.</p></div>
+        <button id="admin-refresh-btn" class="admin-btn-primary"><span>↻</span> Refresh registry</button>
+      </div>
+  <div class="admin-layout">
+
+    <!-- Patient list -->
+    <div id="admin-patient-list" class="admin-panel">
+      <div class="admin-panel-head">
+        <h3><span class="panel-icon">01</span> Patients</h3>
+        <span class="panel-status">LIVE REGISTRY</span>
+      </div>
+      <div id="admin-patients-container">
+        <p class="admin-muted">Loading...</p>
+      </div>
+    </div>
+
+    <!-- Selected patient full record -->
+    <div id="admin-patient-detail" class="admin-panel">
+      <div id="admin-detail-empty" class="admin-muted admin-empty-state">
+        <div class="empty-orbit">NV<span>+</span></div>
+        <strong>Select a patient</strong>
+        <p>Choose a record from the registry to open the full clinical workspace.</p>
+      </div>
+      <div id="admin-detail-content" style="display:none">
+        <!-- populated by admin.js -->
+      </div>
+    </div>
+
+  </div>
+    </section>
+
+        </section>
+
+        <section class="admin-view admin-secondary-view" data-view="search" hidden>
+          <div class="workspace-heading">
+            <div><p class="admin-kicker">PATIENT DIRECTORY</p><h1>Search patients</h1><p>Find a patient quickly by their name or registration ID.</p></div>
+          </div>
+          <div class="secondary-panel">
+            <label class="search-field"><span>⌕</span><input id="admin-patient-search" type="search" placeholder="Search patient name or ID..." autocomplete="off"/><button id="admin-clear-search" type="button">Clear</button></label>
+            <div class="search-summary"><span id="admin-search-count">0 patients</span><span>Searches the live registry</span></div>
+            <div id="admin-search-results" class="search-results"><p class="admin-muted">Loading patient registry...</p></div>
+          </div>
+        </section>
+
+        <section class="admin-view admin-secondary-view" data-view="billing" hidden>
+          <div class="workspace-heading">
+            <div><p class="admin-kicker">PATIENT SERVICES</p><h1>Billing & payments</h1><p>Record how a patient paid and prepare the billing workflow for future integration.</p></div>
+          </div>
+          <div class="billing-layout">
+            <div class="secondary-panel billing-form-panel">
+              <div class="panel-title"><span class="panel-icon">₹</span><div><h3>Create billing entry</h3><p>Payment details can be connected to your backend later.</p></div></div>
+              <label class="billing-label">Patient<input id="billing-patient" type="text" placeholder="Patient name or ID"/></label>
+              <div class="billing-row"><label class="billing-label">Amount<input id="billing-amount" type="number" min="0" placeholder="₹ 0.00"/></label><label class="billing-label">Service<select id="billing-service"><option>Consultation</option><option>Eye examination</option><option>Imaging / report</option><option>Follow-up visit</option></select></label></div>
+              <p class="billing-label">Payment mode</p><div class="payment-modes"><button class="payment-mode active" data-payment-mode="Online"><span>◎</span> Online</button><button class="payment-mode" data-payment-mode="Offline"><span>▣</span> Offline</button><button class="payment-mode" data-payment-mode="UPI"><span>↗</span> UPI</button></div>
+              <button id="billing-save-btn" class="admin-btn-primary billing-save">Save billing entry</button><p id="billing-status" class="admin-muted"></p>
+            </div>
+            <div class="secondary-panel billing-summary-panel"><div class="panel-title"><span class="panel-icon">01</span><div><h3>Billing overview</h3><p>Today at a glance</p></div></div><div class="billing-stat"><span>Payment mode</span><strong id="billing-mode-display">Online</strong></div><div class="billing-stat"><span>Entries created</span><strong id="billing-entry-count">0</strong></div><div class="billing-note">Online, offline cash/card, and UPI flows are ready as separate integration points.</div></div>
+          </div>
+        </section>
+
+        <section class="admin-view admin-secondary-view hospital-view" data-view="clinical" hidden>
+          <div class="workspace-heading"><div><p class="admin-kicker">CLINICAL WORKFLOW</p><h1>Clinical intake & risk</h1><p>Hospital-ready intake queue for assessment, screening, and clinical decision support.</p></div><span class="integration-state">● READY</span></div>
+          <div class="hospital-grid"><div class="secondary-panel"><div class="panel-title"><span class="panel-icon">◈</span><div><h3>Today's clinical queue</h3><p>Patients awaiting assessment</p></div></div><div class="queue-row"><span class="queue-dot amber"></span><div><strong>Risk profiling</strong><small>Review new registrations</small></div><b>Open patient search →</b></div><div class="queue-row"><span class="queue-dot blue"></span><div><strong>Neurodevelopment screening</strong><small>Structured clinical assessment</small></div><b>Ready</b></div></div><div class="secondary-panel clinical-score"><span class="score-ring">AI</span><h3>Decision support</h3><p>AI-assisted risk signals will appear here after clinical data is recorded.</p><button class="admin-btn-primary small" data-admin-view="search">Select patient</button></div></div>
+        </section>
+        <section class="admin-view admin-secondary-view hospital-view" data-view="documents" hidden>
+          <div class="workspace-heading"><div><p class="admin-kicker">HEALTH INFORMATION MANAGEMENT</p><h1>Documents & reports</h1><p>Central workspace for reports, images, consent files, and generated clinical documents.</p></div><span class="integration-state">● SECURE</span></div>
+          <div class="secondary-panel document-drop"><span class="drop-icon">▤</span><h3>Patient documents</h3><p>Choose a patient from Search to view their uploaded reports and images.</p><button class="admin-btn-primary" data-admin-view="search">Find a patient</button><div class="document-types"><span>PDF reports</span><span>Fundus images</span><span>Consent forms</span><span>Exam summaries</span></div></div>
+        </section>
+        <section class="admin-view admin-secondary-view hospital-view" data-view="appointments" hidden>
+          <div class="workspace-heading"><div><p class="admin-kicker">CARE COORDINATION</p><h1>Appointments & video calls</h1><p>Choose a patient and time. If the slot is occupied, the next available 30-minute slot is assigned.</p></div></div>
+          <div class="video-schedule-layout"><div class="secondary-panel video-schedule-form"><div class="panel-title"><span class="panel-icon">▶</span><div><h3>Schedule video session</h3><p>Doctor-controlled telemedicine slot</p></div></div><label class="billing-label">Patient<select id="admin-video-patient"><option value="">Select patient...</option></select></label><label class="billing-label">Requested time<input id="admin-video-time" type="datetime-local"/></label><button id="admin-video-schedule-btn" class="admin-btn-primary">Schedule video call</button><p id="admin-video-status" class="admin-muted"></p></div><div class="secondary-panel"><div class="panel-title"><span class="panel-icon">◷</span><div><h3>Scheduled sessions</h3><p>Next calls in the clinic calendar</p></div></div><div id="admin-video-sessions" class="video-session-list"><p class="admin-muted">Loading sessions...</p></div></div></div>
+        </section>
+        <section class="admin-view admin-secondary-view hospital-view" data-view="camera" hidden>
+          <div class="workspace-heading"><div><p class="admin-kicker">OPHTHALMIC IMAGING</p><h1>Fundus camera & retinal imaging</h1><p>Capture and review fundus, OCT, and retinal images linked to a patient record.</p></div><span class="integration-state">● DEVICE READY</span></div><div class="device-panel secondary-panel"><div class="device-visual">◉</div><div><h3>Camera connection</h3><p>USB / network camera integration point</p><span class="device-status"><i></i> Waiting for patient and device</span></div><button class="admin-btn-primary small" data-admin-view="search">Select patient</button></div>
+        </section>
+        <section class="admin-view admin-secondary-view hospital-view" data-view="vep" hidden>
+          <div class="workspace-heading"><div><p class="admin-kicker">NEUROPHYSIOLOGY</p><h1>VEP visual evoked potential</h1><p>Record visual pathway measurements and attach interpretation to the patient record.</p></div><span class="integration-state">● DEVICE READY</span></div><div class="secondary-panel waveform-panel"><div class="waveform">⌁⌁⌁⌁⌁⌁⌁⌁⌁</div><h3>VEP acquisition console</h3><p>Connect the VEP device and select a patient to begin acquisition.</p><button class="admin-btn-primary small" data-admin-view="search">Select patient</button></div>
+        </section>
+        <section class="admin-view admin-secondary-view hospital-view" data-view="vision" hidden>
+          <div class="workspace-heading"><div><p class="admin-kicker">VISION DIAGNOSTICS</p><h1>Vision testing</h1><p>Acuity, refraction, color vision, motility, and visual field measurements.</p></div><span class="integration-state">● READY</span></div><div class="tool-grid"><button class="tool-tile" data-future="Visual acuity device integration"><strong>VA</strong><span>Visual acuity</span><small>Distance · near</small></button><button class="tool-tile" data-future="Refraction device integration"><strong>R</strong><span>Refraction</span><small>Auto / subjective</small></button><button class="tool-tile" data-future="Color vision device integration"><strong>CV</strong><span>Color vision</span><small>Screening</small></button><button class="tool-tile" data-future="Ocular motility integration"><strong>OM</strong><span>Ocular motility</span><small>Alignment</small></button></div>
+        </section>
+        <section class="admin-view admin-secondary-view hospital-view" data-view="emr" hidden>
+          <div class="workspace-heading"><div><p class="admin-kicker">INTEROPERABILITY</p><h1>EMR & hospital records</h1><p>Connect patient history, laboratory results, imaging, and referrals across hospital systems.</p></div><span class="integration-state">● CONFIGURATION</span></div><div class="emr-grid"><div class="secondary-panel integration-card"><span class="integration-icon">▤</span><h3>Hospital EMR</h3><p>FHIR / HL7 patient record exchange</p><button class="admin-btn-ghost small" data-future="Hospital EMR connection">Configure connection</button></div><div class="secondary-panel integration-card"><span class="integration-icon">⌁</span><h3>Laboratory results</h3><p>Import lab reports into patient timeline</p><button class="admin-btn-ghost small" data-future="Laboratory integration">Configure connection</button></div><div class="secondary-panel integration-card"><span class="integration-icon">◉</span><h3>Imaging archive</h3><p>DICOM / PACS study exchange</p><button class="admin-btn-ghost small" data-future="PACS imaging connection">Configure connection</button></div></div>
+        </section>
+        <section class="admin-view admin-secondary-view hospital-view" data-view="cloud" hidden>
+          <div class="workspace-heading"><div><p class="admin-kicker">INFRASTRUCTURE & SECURITY</p><h1>Secure cloud engine</h1><p>Protected AI processing, audit trails, backups, and clinical data security.</p></div><span class="integration-state online">● OPERATIONAL</span></div><div class="cloud-grid"><div class="secondary-panel cloud-health"><span class="cloud-orbit">☁</span><h3>NeuroVista cloud</h3><p>AI services and encrypted storage</p><strong>Operational</strong></div><div class="secondary-panel"><div class="billing-stat"><span>Data encryption</span><strong>Enabled</strong></div><div class="billing-stat"><span>Audit logging</span><strong>Enabled</strong></div><div class="billing-stat"><span>Last backup</span><strong>Today</strong></div><div class="billing-stat"><span>Access control</span><strong>Doctor only</strong></div></div></div>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script type="module" src="static/js/admin.js?v=5"></script>
+</body>
+</html>
