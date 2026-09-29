@@ -7,7 +7,7 @@ DATABASE_URL   = os.getenv("DATABASE_URL")
 DB_NAME        = os.getenv("DB_NAME", "neurovista.db")
 UPLOAD_FOLDER  = os.getenv("UPLOAD_FOLDER", "uploads")
 PORT           = int(os.getenv("PORT", 8000))
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "Rahul11")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "Trupti11")
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "doctor")
 GMAIL_USER          = os.getenv("GMAIL_USER", "")
 
