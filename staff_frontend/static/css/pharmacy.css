@@ -1,0 +1,115 @@
+#pharmacy-login { min-height:100vh; display:block; padding:0; }
+#pharmacy-login[hidden] { display:none; }
+#pharmacy-login .admin-login-card { width:min(100% - 48px,370px); }
+#pharmacy-username,#pharmacy-password { box-sizing:border-box; width:100%; padding:13px 15px; margin-bottom:11px; border:1px solid var(--border); border-radius:9px; background:var(--bg); color:var(--text); font-size:14px; }
+#pharmacy-login-btn { width:100%; padding:13px; border:0; border-radius:9px; background:linear-gradient(100deg,#2aaed3,#5579ed); color:#fff; font-weight:700; cursor:pointer; }
+.pharmacy-back-link { display:inline-block; margin-top:16px; color:var(--muted); font-size:12px; text-decoration:none; }
+#pharmacy-dashboard[hidden],.pharmacy-view[hidden],#pharmacy-invoice-preview[hidden] { display:none; }
+.pharmacy-main { padding-top:24px; }
+.pharmacy-header .admin-header-actions { order:initial; }
+.pharmacy-nav { position:relative; z-index:1; display:flex; gap:8px; padding:14px clamp(18px,4vw,58px) 0; border-bottom:1px solid var(--border); background:var(--surface); }
+.pharmacy-nav-button { display:flex; align-items:center; gap:8px; padding:11px 15px; border:1px solid transparent; border-radius:8px 8px 0 0; background:transparent; color:var(--muted); font:600 12px 'DM Sans',sans-serif; cursor:pointer; }
+.pharmacy-nav-button.active { border-color:var(--border); border-bottom-color:var(--bg); background:var(--bg); color:var(--text); }
+.pharmacy-nav-button span { display:grid; place-items:center; min-width:22px; height:20px; padding:0 5px; border-radius:6px; background:rgba(255,195,108,.14); color:#ffc36c; font-size:10px; }
+.pharmacy-counter-grid,.pharmacy-inventory-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:start; }
+.pharmacy-card { min-width:0; padding:20px; border:1px solid var(--border); border-radius:13px; background:var(--surface); }
+.pharmacy-card .panel-title { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
+.pharmacy-card .panel-title > div { flex:1; min-width:0; }
+.pharmacy-card .panel-title h3 { margin:0 0 4px; font:600 16px 'Space Grotesk',sans-serif; }
+.pharmacy-card .panel-title p { margin:0; color:var(--muted); font-size:11px; }
+.pharmacy-inline-form { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:end; }
+.pharmacy-form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; align-items:end; }
+.pharmacy-span-2 { grid-column:1 / -1; }
+.pharmacy-card .billing-label { display:block; min-width:0; color:var(--muted); font-size:11px; }
+.pharmacy-card .billing-label input,.pharmacy-card .billing-label select { box-sizing:border-box; display:block; width:100%; min-height:40px; margin-top:5px; padding:9px 10px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); font:500 12px 'DM Sans',sans-serif; }
+.pharmacy-card .billing-label input:focus,.pharmacy-card .billing-label select:focus { outline:1px solid var(--accent); border-color:var(--accent); }
+.pharmacy-catalog-picker { display:grid; gap:10px; margin:0 0 15px; padding:13px; border:1px solid var(--border); border-radius:9px; background:var(--bg); }
+.pharmacy-catalog-picker > p { margin:0; font-size:10px; line-height:1.5; }
+.pharmacy-card button:disabled { opacity:.45; cursor:not-allowed; }
+.pharmacy-results { display:grid; gap:7px; margin-top:12px; }
+.pharmacy-patient-result { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); text-align:left; cursor:pointer; }
+.pharmacy-patient-result:hover { border-color:var(--accent); }
+.pharmacy-patient-result span { display:grid; gap:4px; }
+.pharmacy-patient-result strong { font-size:12px; }
+.pharmacy-patient-result small,.pharmacy-patient-result b { color:var(--muted); font-size:10px; }
+.pharmacy-selected-patient { display:grid; gap:4px; margin-top:12px; padding:11px 13px; border:1px solid rgba(101,217,176,.4); border-radius:8px; background:rgba(101,217,176,.08); }
+.pharmacy-selected-patient strong { color:#65d9b0; font-size:12px; }
+.pharmacy-selected-patient span { color:var(--muted); font-size:11px; }
+.pharmacy-cart-card,.pharmacy-bills-card { grid-column:1 / -1; }
+.pharmacy-reference { margin-bottom:12px; }
+.pharmacy-total-row { display:flex; justify-content:space-between; gap:10px; padding:12px 10px 4px; color:var(--muted); font-size:12px; }
+.pharmacy-grand-total { margin-top:5px; border-top:1px solid var(--border); color:var(--text); font-size:15px; }
+.pharmacy-grand-total strong { color:#65d9b0; font:700 20px 'Space Grotesk',sans-serif; }
+.pharmacy-checkout-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:12px 0; }
+.pharmacy-checkout-button { width:100%; }
+.pharmacy-inventory-grid > .pharmacy-card:nth-child(n+2) { min-width:0; }
+.pharmacy-stock-search { max-width:440px; margin-bottom:12px; }
+.pharmacy-table-wrap { max-width:100%; overflow:auto; }
+.pharmacy-table { width:100%; border-collapse:collapse; text-align:left; font-size:11px; }
+#pharmacy-catalog-browse-list .pharmacy-table { min-width:1000px; }
+.pharmacy-table th { padding:9px 10px; border-bottom:1px solid var(--border); color:var(--muted); font-size:9px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; white-space:nowrap; }
+.pharmacy-table td { padding:10px; border-bottom:1px solid var(--border); color:var(--text); vertical-align:middle; }
+.pharmacy-table tr:last-child td { border-bottom:0; }
+.pharmacy-table td strong,.pharmacy-table td small { display:block; }
+.pharmacy-table td strong { font-size:11px; }
+.pharmacy-table td small { margin-top:3px; color:var(--muted); font-size:9px; }
+.pharmacy-table button { white-space:nowrap; }
+.pharmacy-badge { display:inline-block; padding:4px 6px; border-radius:5px; background:rgba(101,217,176,.12); color:#65d9b0; font-size:9px; white-space:nowrap; }
+.pharmacy-badge.danger { background:rgba(255,126,134,.12); color:#ff7e86; }
+.pharmacy-negative { color:#ff7e86 !important; font-weight:700; }
+.pharmacy-positive { color:#65d9b0 !important; font-weight:700; }
+.pharmacy-purchase-total { grid-column:1 / -1; padding:12px; border-radius:8px; background:var(--bg); color:var(--muted); font-size:12px; }
+.pharmacy-purchase-total strong { color:var(--text); }
+.pharmacy-alert-card { margin-bottom:16px; }
+.pharmacy-alert-list { min-height:35px; }
+.pharmacy-all-clear { padding:10px 12px; border-radius:8px; background:rgba(101,217,176,.08); color:#65d9b0; font-size:12px; }
+.pharmacy-alert-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; }
+.pharmacy-alert { display:grid; gap:5px; padding:11px 12px; border:1px solid rgba(255,195,108,.3); border-radius:8px; background:rgba(255,195,108,.07); }
+.pharmacy-alert.danger { border-color:rgba(255,126,134,.4); background:rgba(255,126,134,.08); }
+.pharmacy-alert span { color:#ffc36c; font-size:9px; font-weight:700; letter-spacing:.06em; }
+.pharmacy-alert.danger span { color:#ff7e86; }
+.pharmacy-alert strong { color:var(--text); font-size:11px; }
+.pharmacy-alert small { color:var(--muted); font-size:10px; }
+.pharmacy-safety-note { margin:16px 0 0; padding:12px 14px; border-left:3px solid #e3ad53; background:rgba(227,173,83,.08); color:var(--muted); font-size:11px; line-height:1.6; }
+.pharmacy-card .admin-error,.pharmacy-card .billing-success { margin:9px 0 0; font-size:11px; }
+.pharmacy-invoice-preview { margin:20px auto; }
+.pharmacy-invoice-actions { display:flex; justify-content:space-between; max-width:850px; margin:0 auto 12px; }
+.pharmacy-invoice-paper { max-width:760px; margin:0 auto; padding:36px; border:1px solid var(--border); border-radius:12px; background:var(--surface); color:var(--text); }
+.pharmacy-invoice-paper header { padding-bottom:16px; border-bottom:1px solid var(--border); text-align:center; }
+.pharmacy-invoice-paper header p { color:var(--accent); font-size:10px; letter-spacing:.16em; }
+.pharmacy-invoice-paper header h1 { margin:8px; font:700 24px 'Space Grotesk',sans-serif; }
+.pharmacy-invoice-paper header small,.pharmacy-invoice-meta,.pharmacy-invoice-patient span { color:var(--muted); font-size:11px; }
+.pharmacy-invoice-meta { display:flex; justify-content:space-between; gap:12px; margin:18px 0; }
+.pharmacy-invoice-meta span,.pharmacy-invoice-patient span,.pharmacy-invoice-patient strong { display:block; margin:4px 0; }
+.pharmacy-invoice-meta b,.pharmacy-invoice-patient b { display:block; margin-bottom:4px; color:var(--muted); font-size:9px; text-transform:uppercase; }
+.pharmacy-invoice-patient { margin:20px 0; }
+.pharmacy-invoice-patient strong { font-size:14px; }
+.pharmacy-invoice-totals { width:min(100%,300px); margin:18px 0 18px auto; }
+.pharmacy-invoice-totals div { display:flex; justify-content:space-between; gap:16px; padding:6px 8px; }
+.pharmacy-invoice-final { border-top:2px solid var(--border); font-size:16px; }
+.pharmacy-invoice-paper footer { margin-top:26px; color:var(--muted); text-align:center; font-size:10px; }
+@media (max-width:850px) {
+  .pharmacy-counter-grid,.pharmacy-inventory-grid { grid-template-columns:1fr; }
+  .pharmacy-cart-card,.pharmacy-bills-card { grid-column:auto; }
+  .pharmacy-header { flex-wrap:wrap; }
+  .pharmacy-alert-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:540px) {
+  .pharmacy-nav { padding-right:12px; padding-left:12px; }
+  .pharmacy-nav-button { flex:1; justify-content:center; padding:10px 7px; font-size:10px; }
+  .pharmacy-inline-form,.pharmacy-form-grid,.pharmacy-checkout-fields { grid-template-columns:1fr; }
+  .pharmacy-span-2 { grid-column:auto; }
+  .pharmacy-alert-grid { grid-template-columns:1fr; }
+  .pharmacy-table { min-width:570px; }
+  .pharmacy-invoice-paper { padding:20px 14px; }
+  .pharmacy-invoice-meta { flex-wrap:wrap; }
+}
+@media print {
+  body.admin-body { margin:0; background:#fff; color:#111; }
+  #pharmacy-login,.pharmacy-header,.pharmacy-nav,.pharmacy-main > :not(#pharmacy-invoice-preview) { display:none !important; }
+  #pharmacy-dashboard,.pharmacy-main,#pharmacy-invoice-preview { display:block !important; margin:0; padding:0; }
+  .pharmacy-invoice-actions { display:none !important; }
+  .pharmacy-invoice-paper { max-width:none; margin:0; padding:16px; border:0; border-radius:0; background:#fff; color:#111; }
+  .pharmacy-invoice-paper header h1,.pharmacy-invoice-paper strong,.pharmacy-invoice-paper td { color:#111; }
+  .pharmacy-invoice-paper header p,.pharmacy-invoice-meta,.pharmacy-invoice-patient span,.pharmacy-invoice-paper footer,.pharmacy-table td small { color:#444; }
+}

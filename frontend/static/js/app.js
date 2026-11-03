@@ -1,4 +1,4 @@
-import { API }   from "./api.js";
+import { API }   from "./api.js?v=4";
 import { Voice } from "./voice.js";
 
 const voice = new Voice();
@@ -13,6 +13,7 @@ const S = {
   reg:      {},
   user:     null,      // { id, username, contact, contact_type, token }
 };
+let patientSessionTimer = null;
 
 // Layer 1 Agent names for progress bar
 const MODULES = [
@@ -688,6 +689,7 @@ function updatePatientCard() {
   const mobile = $("patient-info-mobile");
   if (mobile) mobile.innerHTML = html;
   $("patient-card-section")?.style && ($("patient-card-section").style.display="block");
+  updateMobilePatientData();
   loadPatientVideoSessions();
 }
 
@@ -701,6 +703,187 @@ async function loadPatientVideoSessions() {
       : `<small>No video sessions scheduled.</small>`;
   } catch { $("patient-video-sessions").innerHTML = `<small>Video scheduling unavailable.</small>`; }
 }
+
+function isMobileAppViewport() {
+  return window.matchMedia("(max-width: 767px)").matches;
+}
+
+function mountMobileAssistant() {
+  const host = $("mobile-assistant-host");
+  if (!host) return;
+  ["module-bar", "age-warning", "app-layout"].forEach(id => {
+    const element = $(id);
+    if (element && element.parentElement !== host) host.appendChild(element);
+  });
+}
+
+function enterMobileApp(view = "home") {
+  const shell = $("mobile-app-shell");
+  if (!shell || !isMobileAppViewport()) return false;
+  $("landing-screen")?.style.setProperty("display", "none");
+  $("auth-screen")?.style.setProperty("display", "none");
+  $("welcome-screen")?.style.setProperty("display", "none");
+  $("status-screen")?.style.setProperty("display", "none");
+  shell.hidden = false;
+  document.body.classList.add("mobile-app-mode");
+  mountMobileAssistant();
+  updateMobilePatientData();
+  setMobileScreen(view);
+  return true;
+}
+
+function exitMobileApp() {
+  const shell = $("mobile-app-shell");
+  if (!shell || shell.hidden) return;
+  const header = document.querySelector("body > header");
+  const moduleBar = $("module-bar");
+  const ageWarning = $("age-warning");
+  const appLayout = $("app-layout");
+  if (header && moduleBar) header.after(moduleBar);
+  if (moduleBar && ageWarning) moduleBar.after(ageWarning);
+  if (ageWarning && appLayout) ageWarning.after(appLayout);
+  shell.hidden = true;
+  document.body.classList.remove("mobile-app-mode");
+}
+
+function updateMobilePatientData() {
+  if (!$("mobile-app-shell")) return;
+  const username = S.user?.username || "there";
+  const initials = (S.user?.username || "NV").trim().slice(0, 2).toUpperCase();
+  $("mobile-user-name").textContent = username;
+  $("mobile-profile-name").textContent = S.user?.username || "Patient account";
+  $("mobile-profile-contact").textContent = S.user?.contact || "Sign-in details";
+  $("mobile-profile-avatar").textContent = initials;
+  $("mobile-profile-shortcut").textContent = initials;
+  const patientName = S.reg?.child_name || "Your care profile";
+  $("mobile-patient-name").textContent = patientName;
+  $("mobile-patient-avatar").textContent = (S.reg?.child_name || "NV").trim().slice(0, 2).toUpperCase();
+  $("mobile-patient-meta").textContent = S.pid
+    ? `Patient #${S.pid}${S.reg?.child_dob ? ` · ${ageFromDob(S.reg.child_dob) ?? "—"} years` : ""}`
+    : "Continue with the AI assistant to complete your profile.";
+  $("mobile-patient-state").textContent = S.pid ? "Active" : "Setup";
+  $("mobile-profile-patient").textContent = S.pid
+    ? `${S.reg?.child_name || "Patient"} · #${S.pid} · ${S.reg?.phone || "Phone not added"}`
+    : "No patient profile yet. Continue in AI Assistant to register.";
+  $("mobile-appointment-form").hidden = !S.pid;
+  if (S.pid) {
+    $("mobile-report-status").textContent = "Registration and appointment summaries are available for your profile.";
+    loadMobileAppointments();
+  }
+}
+
+function setMobileScreen(screen) {
+  const target = $("mobile-app-shell");
+  if (!target) return;
+  target.querySelectorAll("[data-mobile-screen]").forEach(section => {
+    section.hidden = section.dataset.mobileScreen !== screen;
+  });
+  target.querySelectorAll(".mobile-bottom-nav [data-mobile-view]").forEach(button => {
+    button.classList.toggle("active", button.dataset.mobileView === screen);
+  });
+  if (screen === "assistant") mountMobileAssistant();
+  if (screen === "appointments") loadMobileAppointments();
+}
+
+function setMobileRecordTab(tab) {
+  document.querySelectorAll("[data-record-tab]").forEach(button => button.classList.toggle("active", button.dataset.recordTab === tab));
+  document.querySelectorAll("[data-record-panel]").forEach(panel => { panel.hidden = panel.dataset.recordPanel !== tab; });
+  const titles = {
+    reports: ["Reports", "Your visit documents and care information."],
+    prescriptions: ["Prescriptions", "Medication information from your care team."],
+    billing: ["Billing", "Charges and payments for your visits."],
+    notifications: ["Notifications", "Appointment and care updates."],
+  };
+  $("mobile-records-title").textContent = titles[tab][0];
+  $("mobile-records-subtitle").textContent = titles[tab][1];
+}
+
+document.querySelectorAll("[data-mobile-view]").forEach(button => button.addEventListener("click", () => {
+  if (!enterMobileApp(button.dataset.mobileView)) return;
+  if (button.dataset.recordTarget) setMobileRecordTab(button.dataset.recordTarget);
+}));
+document.querySelectorAll("[data-record-tab]").forEach(button => button.addEventListener("click", () => setMobileRecordTab(button.dataset.recordTab)));
+
+async function loadMobileAppointments() {
+  const target = $("mobile-appointments-content");
+  if (!target) return;
+  if (!S.pid) {
+    target.innerHTML = `<p class="mobile-empty-state">Complete your patient profile in AI Assistant to view visits.</p>`;
+    return;
+  }
+  target.innerHTML = `<p class="mobile-empty-state">Loading appointments...</p>`;
+  try {
+    const sessions = await API.getVideoSessions(S.pid);
+    target.replaceChildren();
+    if (!sessions.length) {
+      target.innerHTML = `<p class="mobile-empty-state">No appointments or video visits are scheduled yet.</p>`;
+      return;
+    }
+    sessions.forEach(session => {
+      const row = document.createElement("article");
+      row.className = "mobile-appointment-card";
+      const title = document.createElement("strong");
+      title.textContent = new Date(session.scheduled_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+      const detail = document.createElement("p");
+      detail.textContent = "NeuroVista video visit · 30 minutes";
+      row.append(title, detail);
+      if (session.meeting_url) {
+        const link = document.createElement("a");
+        link.href = session.meeting_url;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.textContent = "Join visit";
+        row.appendChild(link);
+      }
+      target.appendChild(row);
+    });
+  } catch {
+    target.innerHTML = `<p class="mobile-empty-state">Appointments are temporarily unavailable. Please try again.</p>`;
+  }
+}
+
+$("mobile-appointment-form")?.addEventListener("submit", async event => {
+  event.preventDefault();
+  const status = $("mobile-appointment-status");
+  const requestedAt = $("mobile-appointment-time").value;
+  if (!S.pid || !requestedAt) return;
+  status.textContent = "Requesting appointment...";
+  try {
+    await API.scheduleVideoSession(S.pid, new Date(requestedAt).toISOString());
+    status.textContent = "Appointment scheduled. Your visit is now listed above.";
+    $("mobile-appointment-time").value = "";
+    await loadMobileAppointments();
+  } catch (error) { status.textContent = error.message; }
+});
+
+async function downloadMobileReport(kind) {
+  if (!S.pid) return;
+  const status = $("mobile-report-status");
+  status.textContent = "Preparing your report...";
+  const url = kind === "registration" ? API.registrationReportUrl(S.pid) : API.appointmentReportUrl(S.pid);
+  try {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("Report could not be downloaded right now.");
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = `${kind}_report_${S.pid}.pdf`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    status.textContent = "Report downloaded.";
+  } catch (error) { status.textContent = error.message; }
+}
+$("mobile-registration-report")?.addEventListener("click", () => downloadMobileReport("registration"));
+$("mobile-appointment-report")?.addEventListener("click", () => downloadMobileReport("appointment"));
+$("mobile-logout-btn")?.addEventListener("click", logout);
+
+window.addEventListener("resize", () => {
+  if (isMobileAppViewport() && S.user?.token) enterMobileApp(document.querySelector("[data-mobile-screen]:not([hidden])")?.dataset.mobileScreen || "home");
+  else if (!isMobileAppViewport()) exitMobileApp();
+});
 
 $("patient-video-schedule-btn")?.addEventListener("click", async () => {
   const requested = $("patient-video-time").value;
@@ -802,6 +985,15 @@ async function checkBackend() {
 function setLoggedInUser(user) {
   S.user = user;
   localStorage.setItem("nv_user", JSON.stringify(user));
+  if (patientSessionTimer) window.clearTimeout(patientSessionTimer);
+  const expiresAt = Date.parse(user.expires_at || "");
+  if (Number.isFinite(expiresAt)) {
+    patientSessionTimer = window.setTimeout(() => {
+      localStorage.removeItem("nv_user");
+      window.dispatchEvent(new Event("nv-logout"));
+      location.reload();
+    }, Math.max(0, expiresAt - Date.now()));
+  }
   const label = `👤 ${user.username}\n${user.contact_type === "email" ? "📧" : "📱"} ${user.contact}`;
   $("account-info").textContent = label;
   $("account-info-mobile") && ($("account-info-mobile").textContent = label);
@@ -811,29 +1003,36 @@ function loadSavedUser() {
   try {
     const raw = localStorage.getItem("nv_user");
     if (!raw) return null;
-    return JSON.parse(raw);
+    const saved = JSON.parse(raw);
+    if (!saved.token || !Number.isFinite(Date.parse(saved.expires_at)) || Date.parse(saved.expires_at) <= Date.now()) {
+      localStorage.removeItem("nv_user");
+      return null;
+    }
+    return saved;
   } catch { return null; }
 }
 
-function showAuthScreen() {
+function openAuthScreen(tab = "signup") {
   const landing = $("landing-screen");
-  if (landing) {
-    landing.style.opacity = "0";
-    landing.style.transition = "opacity .25s ease";
-    setTimeout(() => landing.remove(), 250);
-  }
-  $("auth-screen").style.display = "flex";
+  if (landing) landing.style.display = "none";
+  const auth = $("auth-screen");
+  if (auth) auth.style.display = "flex";
+  document.querySelector(`.auth-tab[data-tab="${tab}"]`)?.click();
 }
 function hideAuthScreen(instant = false) {
   const as = $("auth-screen");
   if (!as) return;
-  if (instant) { as.remove(); return; }
-  as.style.opacity = "0"; as.style.transition = "opacity .3s";
-  setTimeout(() => as.remove(), 300);
+  as.style.opacity = instant ? "1" : "0";
+  as.style.display = "none";
 }
 
-$("landing-start-btn")?.addEventListener("click", () => showAuthScreen());
-$("landing-login-btn")?.addEventListener("click", () => showAuthScreen());
+$("landing-start-btn")?.addEventListener("click", () => openAuthScreen("signup"));
+$("landing-login-btn")?.addEventListener("click", () => openAuthScreen("login"));
+$("auth-back-btn")?.addEventListener("click", () => {
+  hideAuthScreen(true);
+  const landing = $("landing-screen");
+  if (landing) landing.style.display = "block";
+});
 document.querySelectorAll(".landing-lang-btn").forEach(btn => {
   btn.addEventListener("click", () => {
     S.lang = btn.dataset.lang || "en";
@@ -848,13 +1047,59 @@ document.querySelectorAll(".auth-tab").forEach(tab => {
     const isLogin = tab.dataset.tab === "login";
     $("login-form").style.display = isLogin ? "flex" : "none";
     $("signup-form").style.display = isLogin ? "none" : "flex";
+    $("patient-forgot-form").style.display = "none";
+    $("patient-forgot-link").style.display = isLogin ? "block" : "none";
+    $("auth-heading").textContent = isLogin ? "Welcome back" : "Create your account";
+    $("auth-subtitle").textContent = isLogin
+      ? "Sign in to continue to your AI care assistant."
+      : "Register to continue to your AI care assistant.";
+    $("auth-error").classList.remove("auth-success");
     $("auth-error").textContent = "";
   });
+});
+
+$("patient-forgot-link")?.addEventListener("click", () => {
+  $("login-form").style.display = "none";
+  $("patient-forgot-link").style.display = "none";
+  $("patient-forgot-form").style.display = "flex";
+  $("auth-heading").textContent = "Reset your password";
+  $("auth-subtitle").textContent = "We will email a one-time reset link if that address belongs to an account.";
+  $("auth-error").classList.remove("auth-success");
+  $("auth-error").textContent = "";
+});
+
+$("patient-forgot-back")?.addEventListener("click", () => {
+  $("patient-forgot-form").style.display = "none";
+  $("login-form").style.display = "flex";
+  $("patient-forgot-link").style.display = "block";
+  $("auth-heading").textContent = "Welcome back";
+  $("auth-subtitle").textContent = "Sign in to continue to your AI care assistant.";
+  $("auth-error").classList.remove("auth-success");
+  $("auth-error").textContent = "";
+});
+
+$("patient-forgot-form")?.addEventListener("submit", async e => {
+  e.preventDefault();
+  const error = $("auth-error");
+  const button = $("patient-forgot-form").querySelector('button[type="submit"]');
+  error.textContent = "";
+  button.disabled = true;
+  try {
+    const result = await API.forgotPassword("patient", $("patient-forgot-email").value.trim());
+    error.classList.add("auth-success");
+    error.textContent = result.message;
+  } catch (err) {
+    error.classList.remove("auth-success");
+    error.textContent = err.message || "Could not request a reset link.";
+  } finally {
+    button.disabled = false;
+  }
 });
 
 $("login-form")?.addEventListener("submit", async e => {
   e.preventDefault();
   $("auth-error").textContent = "";
+  $("auth-error").classList.remove("auth-success");
   const identifier = $("login-identifier").value.trim();
   const password = $("login-password").value;
   try {
@@ -862,6 +1107,7 @@ $("login-form")?.addEventListener("submit", async e => {
     setLoggedInUser(user);
     await proceedAfterAuth();
   } catch (err) {
+    $("auth-error").classList.remove("auth-success");
     $("auth-error").textContent = err.message || "Login failed.";
   }
 });
@@ -877,6 +1123,7 @@ $("signup-form")?.addEventListener("submit", async e => {
     setLoggedInUser(user);
     await proceedAfterAuth();
   } catch (err) {
+    $("auth-error").classList.remove("auth-success");
     $("auth-error").textContent = err.message || "Sign up failed.";
   }
 });
@@ -891,7 +1138,11 @@ window.addEventListener("nv-firebase-login", async (e) => {
 });
 
 function logout() {
+  const token = S.user?.token;
   localStorage.removeItem("nv_user");
+  if (patientSessionTimer) window.clearTimeout(patientSessionTimer);
+  if (token) API.logoutSession(token).catch(() => {});
+  window.dispatchEvent(new Event("nv-logout"));
   location.reload();
 }
 $("logout-btn")?.addEventListener("click", logout);
@@ -907,16 +1158,29 @@ const MODULE_LABELS = {
 
 async function proceedAfterAuth(instant = false) {
   hideAuthScreen(instant);
-  if (!S.user?.id) { showWelcome(); return; }
+  $("landing-screen")?.style.setProperty("display", "none");
+  $("status-screen")?.style.setProperty("display", "none");
+  voice.stopSpeaking();
+  enterMobileApp("assistant");
+  if (!S.user?.id) { startRegistration(); return; }
   try {
     const r = await API.getByUser(S.user.id);
     if (r.has_registration) {
-      showStatusScreen(r);
+      const patient = r.patient;
+      S.pid = patient.id;
+      S.lang = patient.language || S.lang || "en";
+      S.reg = {
+        child_name: patient.child_name, child_dob: patient.child_dob, child_sex: patient.child_sex,
+        guardian_name: patient.guardian_name, guardian_relation: patient.guardian_relation,
+        phone: patient.phone,
+      };
+      updatePatientCard();
+      await goToModule(Math.min(Math.max(Number(r.current_module) || 1, 1), 6));
     } else {
-      showWelcome();
+      startRegistration();
     }
-  } catch (e) {
-    showWelcome(); // fail open — never block the app on this check
+  } catch {
+    startRegistration();
   }
 }
 
@@ -975,11 +1239,18 @@ window.addEventListener("load", async () => {
 
   const saved = loadSavedUser();
   if (saved && saved.token) {
-    setLoggedInUser(saved);
-    await proceedAfterAuth(true);
+    try {
+      const verified = await API.validateSession(saved.token, "patient");
+      setLoggedInUser(verified);
+      await proceedAfterAuth(true);
+    } catch {
+      localStorage.removeItem("nv_user");
+      if (isMobileAppViewport()) openAuthScreen("login");
+      else $("landing-screen")?.style.setProperty("display", "block");
+    }
   } else {
-    // New visitors begin with the public care overview; auth opens from its CTA.
-    $("landing-screen")?.style.setProperty("display", "block");
+    if (isMobileAppViewport()) openAuthScreen("signup");
+    else $("landing-screen")?.style.setProperty("display", "block");
   }
 
   await checkBackend();

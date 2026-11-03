@@ -1,7 +1,8 @@
 # CareFlow Agents — what was added (read this first)
 
-This is your NeuroVista app with **13 new/completed AI agents** wired in and
-tested. Nothing in your existing app was removed — only added to.
+This is your NeuroVista app with **16 CareFlow agents/capabilities** wired in:
+the original 13 plus visit preparation (A18), compliance review (A33), and
+clinic operations analytics (A34). Nothing in your existing app was removed.
 
 ## What actually happens now, automatically (no one has to click anything)
 
@@ -32,9 +33,12 @@ that patient, plus a clinic-wide agent health panel.
 | A07 Accessibility | Simplifies any text into shorter, easier sentences | No |
 | A11 Referral Drafting | Writes a draft referral letter for you to review/edit/send | **Yes** — needs your Groq API key for a natural-written letter (falls back to a plain template if not set) |
 | A09 Clinical Scribe | Writes a draft SOAP note from the visit for you to approve | **Yes** — same as above, has a fallback |
+| A18 Visit Companion | Builds a patient-specific visit preparation checklist from the appointment on file | No |
 | A01 Receptionist | Answers general clinic questions (hours, what to bring) | **Yes** — same as above |
 | A06 Family Navigator | Sends families a plain-language update after a visit, answers their questions | **Yes** — same as above, plus needs GMAIL_USER/GMAIL_APP_PASSWORD in `.env` to actually send the email |
 | A04 Medication Reminders | Schedules dose reminders, tracks missed doses | Needs GMAIL_USER/GMAIL_APP_PASSWORD to send the reminder email (same as your existing appointment reminders) |
+| A33 Compliance Review | Shows clinical drafts awaiting approval and the agent/context audit records available in this app | No |
+| A34 Operations Analytics | Reports aggregate clinic counts and recent agent activity/errors | No |
 
 **"Needs internet/API key"** means: it already works right now using your
 existing free Groq key in `backend/.env` — I didn't have internet access
@@ -53,11 +57,20 @@ review anything AI-generated before it's used.
 
 ## What's still not built (and why)
 
-The other ~29 agents in the full 42-agent CareFlow registry (support
-workers, pharmacy, community/mental health, billing/insurance, most of
-operations) don't apply to a single eye clinic yet — they matter once
-CareFlow grows to cover other kinds of care providers. See our chat for the
-full agent-by-agent gap table.
+The full 42-agent registry is a product roadmap, not a claim that all 42 are
+implemented. Several roles already have equivalent workflows in the base
+application (including scheduling, pharmacy inventory, education, and
+helpdesk/reception). Other roles depend on services or operating models that
+are not configured here, such as verified drug-interaction data, insurer/NDIS
+integrations, a staffed crisis-response pathway, workforce rostering, or
+multi-tenant clinic administration. Those have not been represented as
+working agents or given clinical authority they do not have.
+
+A18 visit preparation is a practical checklist, not medical advice. A33
+reports only approval queues and agent/context events the application records;
+it is not a legal compliance certification or a complete audit of every
+database access. A34 contains aggregated operational counts, not clinical
+recommendations.
 
 ## How to run it
 

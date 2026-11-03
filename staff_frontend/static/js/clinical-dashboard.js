@@ -1,17 +1,25 @@
 import { BASE } from "./api.js";
+import {
+  clearStaffSession, readStaffSession, saveStaffSession,
+  staffSessionHeaders, validateStaffSession, portalHeaders,
+} from "./staff-session.js";
 
 const $ = id => document.getElementById(id);
-let adminPassword = null;
 let patients = [];
 let currentPatientId = null;
+let adminSessionTimer = null;
 
-// ── API helper (same pattern as admin.js — password kept in memory only) ──
+// ── API helper (staff access is validated by the 24-hour server session) ──
 async function req(path, opts = {}) {
   const res = await fetch(`${BASE}${path}`, {
     ...opts,
-    headers: { "Content-Type": "application/json", "X-Admin-Password": adminPassword || "", ...(opts.headers || {}) },
+    headers: { "Content-Type": "application/json", ...staffSessionHeaders("admin"), ...(opts.headers || {}) },
   });
   if (!res.ok) {
+    if (res.status === 401) {
+      clearStaffSession("admin");
+      location.reload();
+    }
     let msg = `HTTP ${res.status}`;
     try { const b = await res.json(); msg = b.detail || msg; } catch {}
     throw new Error(msg);
@@ -43,7 +51,7 @@ async function tryLogin() {
   if (!user || !pw) { $("cd-login-error").textContent = "Enter username and password."; return; }
   try {
     const res = await fetch(`${BASE}/admin/login`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", headers: { "Content-Type": "application/json", ...portalHeaders() },
       body: JSON.stringify({ username: user, password: pw }),
     });
     if (!res.ok) {
@@ -51,13 +59,10 @@ async function tryLogin() {
       $("cd-login-error").textContent = b.detail || "Login failed.";
       return;
     }
-    adminPassword = pw;
+    const session = await res.json();
+    saveStaffSession("admin", session);
     $("cd-settings-username").textContent = user;
-    $("cd-login").style.display = "none";
-    $("cd-app").style.display = "flex";
-    await loadPatientPicker();
-    await loadPatientsTable();
-    await loadStats();
+    await showDashboard();
   } catch {
     $("cd-login-error").textContent = "Cannot reach backend server.";
   }
@@ -65,7 +70,60 @@ async function tryLogin() {
 $("cd-login-btn").addEventListener("click", tryLogin);
 $("cd-password").addEventListener("keydown", e => { if (e.key === "Enter") tryLogin(); });
 
-function doLogout() { adminPassword = null; location.reload(); }
+async function showDashboard() {
+  const session = readStaffSession("admin");
+  if (adminSessionTimer) window.clearTimeout(adminSessionTimer);
+  const expiresAt = Date.parse(session?.expires_at || "");
+  if (Number.isFinite(expiresAt)) {
+    adminSessionTimer = window.setTimeout(() => {
+      clearStaffSession("admin");
+      location.reload();
+    }, Math.max(0, expiresAt - Date.now()));
+  }
+  $("cd-login").style.display = "none";
+  $("cd-app").style.display = "flex";
+  await loadPatientPicker();
+  await loadPatientsTable();
+  await loadStats();
+}
+
+async function doLogout() {
+  const session = readStaffSession("admin");
+  try {
+    if (session) {
+      await fetch(`${BASE}/auth/logout`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: session.token }),
+      });
+    }
+  } finally {
+    clearStaffSession("admin");
+    if (adminSessionTimer) window.clearTimeout(adminSessionTimer);
+    location.reload();
+  }
+}
+
+window.addEventListener("nv-staff-firebase-login", async event => {
+  if (event.detail?.role !== "admin") return;
+  saveStaffSession("admin", event.detail);
+  $("cd-settings-username").textContent = event.detail.username || "Admin";
+  await showDashboard();
+});
+
+async function restoreClinicalSession() {
+  const session = readStaffSession("admin");
+  if (!session) return;
+  try {
+    const account = await validateStaffSession("admin", session);
+    $("cd-settings-username").textContent = account.username || "Admin";
+    await showDashboard();
+  } catch {
+    clearStaffSession("admin");
+  }
+}
+
+restoreClinicalSession();
 $("cd-logout-btn").addEventListener("click", doLogout);
 $("cd-settings-logout-btn").addEventListener("click", doLogout);
 
@@ -448,11 +506,9 @@ function renderPatientRecord(record) {
   $("cd-exam-pdf-btn")?.addEventListener("click", () =>
     downloadPdf("/admin/patients/{id}/report/exam", `exam_${patient.id}.pdf`));
   $("cd-start-exam-btn")?.addEventListener("click", () => {
-    sessionStorage.setItem("nv_admin_pw", adminPassword);
     location.href = `exam.html?patient_id=${patient.id}&name=${encodeURIComponent(patient.child_name || "")}`;
   });
   $("cd-papilledema-btn")?.addEventListener("click", () => {
-    sessionStorage.setItem("nv_admin_pw", adminPassword);
     location.href = `papilledema.html?patient_id=${patient.id}&name=${encodeURIComponent(patient.child_name || "")}`;
   });
 }
@@ -466,7 +522,7 @@ function updateReportsView() {
 async function downloadPdf(path, filename) {
   if (!currentPatientId) return;
   try {
-    const res = await fetch(`${BASE}${path.replace("{id}", currentPatientId)}`, { headers: { "X-Admin-Password": adminPassword || "" } });
+    const res = await fetch(`${BASE}${path.replace("{id}", currentPatientId)}`, { headers: staffSessionHeaders("admin") });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
@@ -677,6 +733,45 @@ async function loadCareFlowView() {
     $("cf-agent-health").innerHTML = `<span class="cd-muted">Could not load: ${escapeHtmlCf(e.message)}</span>`;
   }
 
+  try {
+    const { metrics } = await req("/orchestrator/analytics");
+    const labels = {
+      registered_patients: "Patients",
+      patients_registered_last_30_days: "New patients (30d)",
+      exam_findings_last_30_days: "Exam findings (30d)",
+      open_care_gaps: "Open care gaps",
+      active_medications: "Active medication orders",
+      pending_soap_notes: "SOAP notes awaiting review",
+      draft_referrals: "Referrals awaiting review",
+      pending_coding_suggestions: "Coding suggestions awaiting review",
+      agent_calls_last_30_days: "Agent calls (30d)",
+      agent_errors_last_30_days: "Agent errors (30d)",
+      scheduled_video_sessions: "Scheduled video visits",
+    };
+    $("cf-ops-analytics").innerHTML = `<ul class="cd-list">` +
+      Object.entries(labels).map(([key, label]) =>
+        `<li>${escapeHtmlCf(label)}: <b>${Number(metrics[key] || 0)}</b></li>`
+      ).join("") + `</ul>`;
+  } catch (e) {
+    $("cf-ops-analytics").innerHTML = `<span class="cd-muted">Could not load: ${escapeHtmlCf(e.message)}</span>`;
+  }
+
+  try {
+    const review = await req("/orchestrator/compliance");
+    const pending = review.pending_review || [];
+    const rows = pending.slice(0, 10).map(item =>
+      `<li>${escapeHtmlCf(item.record_type)} #${item.record_id} — patient #${item.patient_id} — awaiting clinician review</li>`
+    ).join("");
+    $("cf-compliance-review").innerHTML =
+      `<p><b>${Number(review.pending_review_count || 0)}</b> clinical outputs await approval; ` +
+      `${(review.context_access || []).length} recent context-access records and ` +
+      `${(review.orchestrator_events || []).length} orchestration events available.</p>` +
+      (rows ? `<ul class="cd-list">${rows}</ul>` : `<span class="cd-muted">No pending clinical approvals.</span>`) +
+      `<small class="cd-muted">${escapeHtmlCf(review.scope_note)}</small>`;
+  } catch (e) {
+    $("cf-compliance-review").innerHTML = `<span class="cd-muted">Could not load: ${escapeHtmlCf(e.message)}</span>`;
+  }
+
   if (!currentPatientId) {
     $("cf-no-patient").style.display = "";
     $("cf-patient-content").style.display = "none";
@@ -768,6 +863,27 @@ $("cf-view-context-btn")?.addEventListener("click", async () => {
   } catch (e) {
     pre.textContent = `Could not load: ${e.message}`;
     pre.style.display = "";
+  }
+});
+
+$("cf-visit-prep-btn")?.addEventListener("click", async () => {
+  if (!currentPatientId) return;
+  const button = $("cf-visit-prep-btn");
+  const output = $("cf-visit-prep");
+  button.disabled = true;
+  output.textContent = "Preparing checklist…";
+  try {
+    const prep = await req(`/orchestrator/visit-companion/${currentPatientId}`);
+    const appointment = prep.appointment
+      ? `<p><b>Appointment:</b> ${escapeHtmlCf(prep.appointment.type)} — ` +
+        `${escapeHtmlCf(prep.appointment.scheduled_at || prep.appointment.requested_datetime || "time not recorded")}</p>`
+      : "";
+    output.innerHTML = `${appointment}<p>${escapeHtmlCf(prep.appointment_note)}</p>` +
+      `<ul class="cd-list">${prep.checklist.map(item => `<li>${escapeHtmlCf(item)}</li>`).join("")}</ul>`;
+  } catch (e) {
+    output.textContent = `Could not prepare checklist: ${e.message}`;
+  } finally {
+    button.disabled = false;
   }
 });
 

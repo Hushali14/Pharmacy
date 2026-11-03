@@ -1,13 +1,24 @@
 import { BASE } from "./api.js";
+import {
+  readStaffSession, staffSessionHeaders, validateStaffSession,
+} from "./staff-session.js";
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const patientId = params.get("patient_id");
 const patientName = params.get("name") || "";
 
-const adminPassword = sessionStorage.getItem("nv_admin_pw");
-if (!adminPassword) {
+const adminSession = readStaffSession("admin");
+if (!adminSession) {
   location.href = "admin.html";
+} else {
+  validateStaffSession("admin", adminSession).catch(() => {
+    location.href = "admin.html";
+  });
+  const expiresAt = Date.parse(adminSession.expires_at);
+  if (Number.isFinite(expiresAt)) {
+    window.setTimeout(() => { location.href = "admin.html"; }, Math.max(0, expiresAt - Date.now()));
+  }
 }
 
 $("pd-patient-bar").textContent = patientId
@@ -27,7 +38,7 @@ document.querySelectorAll(".pd-eye-pill").forEach(btn => {
 async function pdReq(path, opts = {}) {
   const res = await fetch(`${BASE}${path}`, {
     ...opts,
-    headers: { "X-Admin-Password": adminPassword, ...(opts.headers || {}) },
+    headers: { ...staffSessionHeaders("admin"), ...(opts.headers || {}) },
   });
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
@@ -102,7 +113,7 @@ async function runPrediction(file) {
   try {
     const res = await fetch(`${BASE}/papilledema/predict`, {
       method: "POST",
-      headers: { "X-Admin-Password": adminPassword },
+      headers: staffSessionHeaders("admin"),
       body: form,
     });
     if (!res.ok) {

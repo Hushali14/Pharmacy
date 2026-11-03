@@ -22,14 +22,34 @@ services:
         sync: false           # ← Add in Render dashboard manually
       - key: SECRET_KEY
         generateValue: true
-      - key: ADMIN_USERNAME
-        sync: false           # ← Add in Render dashboard manually
-      - key: ADMIN_PASSWORD
-        sync: false           # ← Add in Render dashboard manually
+      - key: STAFF_ALLOWED_EMAIL
+        value: betic.ghrce@raisoni.net   # only mailbox that can create doctor/pharmacy accounts
+      - key: STAFF_PORTAL_KEY
+        generateValue: true   # secret in the hidden staff URL: /s/<key>/admin and /s/<key>/pharmacy
       - key: GMAIL_USER
         sync: false           # ← Optional, for booking confirmation emails
       - key: GMAIL_APP_PASSWORD
         sync: false           # ← Optional, for booking confirmation emails
+      - key: APP_PUBLIC_URL
+        sync: false           # ← Public app URL used in password reset emails
+      - key: ADMIN_RECOVERY_EMAIL
+        sync: false           # ← Verified inbox for admin password recovery
+      - key: PHARMACY_RECOVERY_EMAIL
+        sync: false           # ← Verified inbox for pharmacy password recovery
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false           # ← Private Firebase Admin service-account JSON
+      - key: FIREBASE_API_KEY
+        sync: false
+      - key: FIREBASE_AUTH_DOMAIN
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_STORAGE_BUCKET
+        sync: false
+      - key: FIREBASE_MESSAGING_SENDER_ID
+        sync: false
+      - key: FIREBASE_APP_ID
+        sync: false
       - key: DB_NAME
         value: /opt/render/project/src/neurovista.db
       - key: UPLOAD_FOLDER

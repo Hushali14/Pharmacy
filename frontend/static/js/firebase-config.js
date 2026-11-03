@@ -1,10 +1,8 @@
-// Firebase project config — these are PUBLIC identifiers (not secrets),
-// safe to ship in frontend JS. Get them from:
+// Optional public fallback config. Normal deployments load these PUBLIC values
+// from /api/auth/firebase-config using backend environment settings. Get them from:
 // Firebase Console → Project Settings → General → "Your apps" → Web app → SDK setup.
 //
-// Until these are filled in, firebase-client.js detects the placeholder
-// and disables the Google/Phone-OTP buttons gracefully — the app still
-// works fine with username/password login.
+// Never put the Firebase service-account private key in this file.
 window.FIREBASE_CONFIG = {
   apiKey: "REPLACE_ME",
   authDomain: "REPLACE_ME.firebaseapp.com",

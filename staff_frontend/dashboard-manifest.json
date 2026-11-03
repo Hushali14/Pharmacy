@@ -2,7 +2,7 @@
   "name": "NeuroVista CareFlow — Clinical Dashboard",
   "short_name": "CareFlow",
   "description": "NeuroVista AI clinical dashboard — patient records, imaging, and the CareFlow AI agents.",
-  "start_url": "/clinical-dashboard.html",
+  "start_url": "clinical-dashboard.html",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",

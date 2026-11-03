@@ -8,7 +8,7 @@
 
 <!-- PWA: makes this installable as an app icon (Chrome "Add to Home
      Screen", or a real .apk via PWABuilder.com pointed at this URL) -->
-<link rel="manifest" href="/dashboard-manifest.json"/>
+<link rel="manifest" href="dashboard-manifest.json"/>
 <meta name="theme-color" content="#0f4c81"/>
 <link rel="apple-touch-icon" href="/static/icons/icon-192.png"/>
 <script>
@@ -24,6 +24,10 @@
   <div class="cd-login-card">
     <div class="cd-logo">🧠 NeuroVista AI</div>
     <div class="cd-tagline">Integrated AI Platform for Neuro-Ophthalmology &amp; Neurodevelopment Care</div>
+    <button id="staff-google-signin-btn" class="cd-btn-primary" data-staff-role="admin" type="button" disabled>Continue with Google</button>
+    <div id="auth-error" class="cd-error" role="alert"></div>
+    <div id="firebase-config-status" class="cd-error" role="status"></div>
+    <div class="cd-tagline">or use username and password</div>
     <input id="cd-username" placeholder="Doctor username" autocomplete="username"/>
     <input id="cd-password" type="password" placeholder="Password" autocomplete="current-password"/>
     <button id="cd-login-btn" class="cd-btn-primary">Log In</button>
@@ -167,7 +171,7 @@
       <section id="cd-view-careflow" class="cd-view" style="display:none">
         <h2 class="cd-section-title">CareFlow — Agent Command Center</h2>
         <p class="cd-muted" style="margin-top:-8px">
-          Everything the 13 CareFlow agents have done for the selected patient, and the clinic-wide agent health —
+          Agent activity for the selected patient, clinic-wide health, review status, and operational metrics —
           all fully automatic, shown here for your review/approval.
         </p>
 
@@ -176,9 +180,26 @@
           <div id="cf-agent-health" class="cd-muted">Loading…</div>
         </div>
 
+        <div class="cd-placeholder-grid" style="margin-bottom:16px">
+          <div class="cd-card">
+            <div class="cd-card-label">📊 Clinic Operations (A34) — last 30 days</div>
+            <div id="cf-ops-analytics" class="cd-muted">Loading…</div>
+          </div>
+          <div class="cd-card">
+            <div class="cd-card-label">✅ Human Review &amp; Audit (A33)</div>
+            <div id="cf-compliance-review" class="cd-muted">Loading…</div>
+          </div>
+        </div>
+
         <div id="cf-no-patient" class="cd-muted" style="margin:24px 0">Select a patient above to see their CareFlow activity.</div>
 
         <div id="cf-patient-content" style="display:none">
+          <div class="cd-card" style="margin-bottom:16px">
+            <div class="cd-card-label">🧳 Visit Preparation (A18) — practical, non-clinical checklist</div>
+            <button id="cf-visit-prep-btn" class="cd-btn-secondary">Prepare visit checklist</button>
+            <div id="cf-visit-prep" class="cd-muted" style="margin-top:10px"></div>
+          </div>
+
           <div class="cd-card" style="margin-bottom:16px">
             <div class="cd-card-label">📜 Orchestrator Activity (A39) — what the agents did, automatically, in order</div>
             <div id="cf-orchestrator-events" class="cd-muted">Loading…</div>
@@ -331,6 +352,10 @@
 <!-- ── Coming soon toast ────────────────────────────────────────────── -->
 <div id="cd-toast" class="cd-toast"></div>
 
-<script type="module" src="static/js/clinical-dashboard.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.1/firebase-auth-compat.js"></script>
+<script src="static/js/firebase-config.js?v=3"></script>
+<script src="static/js/firebase-client.js?v=3"></script>
+<script type="module" src="static/js/clinical-dashboard.js?v=4"></script>
 </body>
 </html>

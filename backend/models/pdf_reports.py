@@ -1,5 +1,7 @@
 from __future__ import annotations
 import io
+import os
+from xml.sax.saxutils import escape
 from PIL import Image
 from datetime import datetime
 from reportlab.lib.pagesizes import A4
@@ -7,7 +9,7 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.lib import colors
 from reportlab.platypus import (SimpleDocTemplate, Paragraph, Spacer, Table,
-                                 TableStyle, HRFlowable, Image as RLImage)
+                                 TableStyle, HRFlowable, Image as RLImage, PageBreak)
 
 CLINIC_NAME  = "NeuroVista Eye Care"
 CLINIC_SUB   = "Dr. Trupti Kadam Lambat — Neuro, Squint & Comprehensive Ophthalmologist"
@@ -244,6 +246,17 @@ def generate_device_reading_pdf(patient: dict, readings: list[dict], device_name
     return im.crop(box)
 
 
+def _crop_square_eye_biased(image: Image.Image, y_bias: float = 0.3) -> Image.Image:
+    image = image.convert("RGB")
+    width, height = image.size
+    side = min(width, height)
+    if width <= height:
+        top = int((height - side) * max(0.0, min(1.0, y_bias)))
+        return image.crop((0, top, width, top + side))
+    left = (width - side) // 2
+    return image.crop((left, 0, left + side, height))
+
+
 def generate_gaze_grid_pdf(patient: dict, photos: list[dict], photo_dir: str) -> bytes:
     """3x3 gaze-direction photo grid — mirrors the standard clinical layout
     (like a physical 9-gaze photo sheet), with whichever cells have been
@@ -303,6 +316,175 @@ def generate_gaze_grid_pdf(patient: dict, photos: list[dict], photo_dir: str) ->
     ]))
     elements.append(t)
 
+    _footer(elements)
+    doc.build(elements)
+    return buf.getvalue()
+
+
+def generate_checkup_report_pdf(
+    patient: dict,
+    findings: list[dict],
+    photos: list[dict],
+    photo_dir: str,
+    medications: list[dict],
+) -> bytes:
+    """Build the doctor's complete checkup report from the current patient record."""
+    grid_order = [
+        ("up_left", "Up-Left"), ("up", "Up"), ("up_right", "Up-Right"),
+        ("left", "Left"), ("primary", "Primary"), ("right", "Right"),
+        ("down_left", "Down-Left"), ("down", "Down"), ("down_right", "Down-Right"),
+    ]
+    safe = lambda value: escape(str(value)) if value not in (None, "") else "—"
+    papilledema_findings = [
+        finding for finding in findings
+        if "papilledema" in str(finding.get("field_name", "")).casefold()
+    ]
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, topMargin=18*mm, bottomMargin=18*mm)
+    elements = []
+    _header(elements, f"Complete Clinical Checkup Report — #{patient['id']}")
+    elements.append(Paragraph(
+        f"Generated on {datetime.now().strftime('%d %b %Y, %I:%M %p')}", _sub_style))
+    elements.append(Spacer(1, 10))
+    elements.append(_kv_table([
+        ("Patient Name", safe(patient.get("child_name"))),
+        ("Patient ID", f"#{patient['id']}"),
+        ("Age", safe(f"{patient.get('child_age_years', '—')} years")),
+        ("Gender", safe(patient.get("child_sex"))),
+        ("Guardian", safe(patient.get("guardian_name"))),
+        ("Phone", safe(patient.get("phone"))),
+    ]))
+
+    elements.append(Paragraph("Examination Findings", _h2_style))
+    if findings:
+        rows = [[Paragraph("<b>Finding</b>", _normal),
+                 Paragraph("<b>Right Eye</b>", _normal),
+                 Paragraph("<b>Left Eye</b>", _normal)]]
+        for finding in findings:
+            rows.append([
+                Paragraph(safe(finding.get("field_name")), _normal),
+                Paragraph(safe(finding.get("right_value")), _normal),
+                Paragraph(safe(finding.get("left_value")), _normal),
+            ])
+        table = Table(rows, colWidths=[66*mm, 47*mm, 47*mm], repeatRows=1)
+        table.setStyle(TableStyle([
+            ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cccccc")),
+            ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e0e0e0")),
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e3a5f")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ]))
+        elements.append(table)
+    else:
+        elements.append(Paragraph("No examination findings recorded.", _normal))
+
+    elements.append(Paragraph("Papilledema AI Screening", _h2_style))
+    if papilledema_findings:
+        elements.append(Paragraph(
+            "AI screening output is advisory and must be interpreted by the doctor.", _sub_style))
+        for finding in papilledema_findings:
+            eye_results = []
+            if finding.get("right_value"):
+                eye_results.append(f"Right eye: {safe(finding['right_value'])}")
+            if finding.get("left_value"):
+                eye_results.append(f"Left eye: {safe(finding['left_value'])}")
+            elements.append(Paragraph(" · ".join(eye_results) or "No result recorded.", _normal))
+    else:
+        elements.append(Paragraph("No papilledema screening result recorded.", _normal))
+
+    elements.append(Paragraph("Prescriptions", _h2_style))
+    if medications:
+        rows = [[Paragraph("<b>Medication</b>", _normal),
+                 Paragraph("<b>Dose / Frequency</b>", _normal),
+                 Paragraph("<b>Dates / Status</b>", _normal),
+                 Paragraph("<b>Instructions</b>", _normal)]]
+        for medication in medications:
+            dates = str(medication.get("start_date") or "—")
+            if medication.get("end_date"):
+                dates += f" to {medication['end_date']}"
+            else:
+                dates += " · ongoing"
+            dates += " · " + ("Active" if medication.get("active") else "Stopped")
+            rows.append([
+                Paragraph(safe(medication.get("drug_name")), _normal),
+                Paragraph(f"{safe(medication.get('dosage'))}<br/>{safe(medication.get('frequency'))}", _normal),
+                Paragraph(safe(dates), _normal),
+                Paragraph(safe(medication.get("instructions")), _normal),
+            ])
+        table = Table(rows, colWidths=[38*mm, 40*mm, 42*mm, 40*mm], repeatRows=1)
+        table.setStyle(TableStyle([
+            ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cccccc")),
+            ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e0e0e0")),
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e3a5f")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ]))
+        elements.append(table)
+    else:
+        elements.append(Paragraph("No prescriptions recorded.", _normal))
+
+    elements.append(PageBreak())
+    _header(elements, "9-Gaze Photo Examination")
+    elements.append(_kv_table([
+        ("Patient Name", safe(patient.get("child_name"))),
+        ("Patient ID", f"#{patient['id']}"),
+    ]))
+    elements.append(Spacer(1, 8))
+
+    photos_by_position = {photo["position"]: photo for photo in photos}
+    cell_size = 46 * mm
+    gaze_rows = []
+    for row_start in range(0, len(grid_order), 3):
+        gaze_row = []
+        for position, label in grid_order[row_start:row_start + 3]:
+            photo = photos_by_position.get(position)
+            path = os.path.join(photo_dir, photo["filename"]) if photo else ""
+            if path and os.path.exists(path):
+                try:
+                    with Image.open(path) as raw_image:
+                        cropped = _crop_square_eye_biased(
+                            raw_image, y_bias=photo.get("crop_y", 0.3) or 0.3)
+                        cropped.thumbnail((500, 500))
+                        image_buffer = io.BytesIO()
+                        cropped.save(image_buffer, format="JPEG", quality=88)
+                        image_buffer.seek(0)
+                    photo_flowable = RLImage(image_buffer, width=cell_size, height=cell_size)
+                except (OSError, ValueError):
+                    photo_flowable = Paragraph("(photo could not be loaded)", _normal)
+            else:
+                photo_flowable = Paragraph("(not captured)", _normal)
+            cell = Table(
+                [[Paragraph(f"<b>{label}</b>", _normal)], [photo_flowable]],
+                colWidths=[cell_size],
+                rowHeights=[7*mm, cell_size],
+            )
+            cell.setStyle(TableStyle([
+                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ("TOPPADDING", (0, 0), (-1, -1), 0),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+            ]))
+            gaze_row.append(cell)
+        gaze_rows.append(gaze_row)
+
+    gaze_table = Table(gaze_rows, colWidths=[cell_size + 3*mm] * 3,
+                       rowHeights=[cell_size + 10*mm] * 3)
+    gaze_table.setStyle(TableStyle([
+        ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cccccc")),
+        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e0e0e0")),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    elements.append(gaze_table)
     _footer(elements)
     doc.build(elements)
     return buf.getvalue()

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
-  <meta name="theme-color" content="#0d1117"/>
+  <meta name="theme-color" content="#087c99"/>
   <meta name="apple-mobile-web-app-capable" content="yes"/>
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
   <title>NeuroVista AI</title>
@@ -14,113 +14,151 @@
       window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
     }
   </script>
-  <link rel="stylesheet" href="static/css/style.css?v=3"/>
+  <link rel="stylesheet" href="static/css/style.css?v=12"/>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 </head>
 <body>
 
-<!-- LANDING SCREEN — first view for new visitors -->
-<main id="landing-screen" aria-labelledby="landing-title">
-  <nav class="landing-nav" aria-label="Main navigation">
-    <a class="brand-lockup" href="#landing-title" aria-label="NeuroVista home">
-      <span class="brand-mark">◒</span>
-      <span>Neuro<span>Vista</span></span>
+<main id="landing-screen" class="public-landing" aria-labelledby="landing-title">
+  <header class="landing-header">
+    <a class="brand-lockup" href="#landing-title" aria-label="NeuroVisualis AI home">
+      <img src="https://neurovistaai.netlify.app/assets/logo.png" alt="NeuroVisualis AI"/>
     </a>
-    <button id="landing-login-btn" class="landing-login-btn" type="button">Sign in <span>↗</span></button>
-  </nav>
+    <nav class="landing-nav" aria-label="Main navigation">
+      <a href="#problem">Why this matters</a>
+      <a href="#leadership">About us</a>
+    </nav>
+    <div class="landing-header-actions">
+      <button id="landing-login-btn" class="landing-login-btn" type="button">Patient sign in</button>
+    </div>
+  </header>
 
-  <div class="landing-grid">
-    <section class="landing-copy">
-      <p class="eyebrow"><span class="eyebrow-dot"></span> NeuroVista Eye Care · Nagpur</p>
-      <h1 id="landing-title">Clearer care for<br/><em>growing eyes.</em></h1>
-      <p class="landing-lead">When a child’s vision changes, getting the right next step should feel simple. NeuroVista helps families prepare for a clinician-led eye care visit, from home.</p>
+  <section class="landing-hero" aria-labelledby="landing-title">
+    <div class="hero-copy">
+      <p class="eyebrow"><span class="eyebrow-dot"></span> NeuroVisualis AI · Clinician-led care</p>
+      <h1 id="landing-title">Better connected care for <em>neuro-visual health.</em></h1>
+      <p class="landing-lead">Earlier insight starts when specialists, patients, and families can follow the same care journey. NeuroVisualis AI brings neuro-visual care into clearer focus.</p>
       <div class="landing-actions">
-        <button id="landing-start-btn" class="landing-primary-btn" type="button">Start your care journey <span>→</span></button>
-        <span class="landing-note"><span class="note-lock">⌁</span> Private, guided, and built for families</span>
+        <button id="landing-start-btn" class="landing-primary-btn" type="button">Create patient account <span aria-hidden="true">&#8594;</span></button>
+        <a class="landing-secondary-btn" href="#problem">Discover the problem</a>
       </div>
-      <div class="landing-language" aria-label="Choose language">
-        <span>Choose your language</span>
-        <div class="landing-language-options">
-          <button class="landing-lang-btn active" data-lang="en" type="button">English</button>
-          <button class="landing-lang-btn" data-lang="hi" type="button">हिंदी</button>
-          <button class="landing-lang-btn" data-lang="hinglish" type="button">Hinglish</button>
-        </div>
+    </div>
+    <div class="hero-visual" aria-label="NeuroVisualis AI clinical collaboration">
+      <div class="hero-image-frame">
+        <img src="https://neurovistaai.netlify.app/assets/trupti.png?v=2" alt="Dr. Trupti Kadam Lambat"/>
       </div>
-      <div class="landing-proof" aria-label="What NeuroVista helps with">
-        <div><strong>01</strong><span>Understand<br/>your concern</span></div>
-        <div><strong>02</strong><span>Prepare for<br/>your appointment</span></div>
-        <div><strong>03</strong><span>Stay close to<br/>your care plan</span></div>
-      </div>
-    </section>
+      <div class="hero-caption"><span>NEUROVISUALIS AI</span><strong>Earlier insight. Connected care.</strong></div>
+    </div>
+  </section>
 
-    <section class="landing-visual" aria-label="NeuroVista care journey">
-      <div class="visual-orbit orbit-one"></div>
-      <div class="visual-orbit orbit-two"></div>
-      <div class="eye-illustration"><span class="eye-iris"></span><span class="eye-glint"></span></div>
-      <div class="floating-card card-signal"><span class="card-icon">⌁</span><span><small>YOUR NEXT STEP</small><strong>Guided, one question<br/>at a time</strong></span></div>
-      <div class="floating-card card-care"><span class="care-check">✓</span><span><small>FAMILY CARE</small><strong>For children<br/>and caregivers</strong></span></div>
-      <p class="visual-caption">A calmer way to begin<br/><strong>neuro-ophthalmic care</strong></p>
-    </section>
-  </div>
+  <section id="problem" class="landing-section problem-section">
+    <div class="section-heading">
+      <p class="eyebrow">The clinical gap</p>
+      <h2>Why this matters</h2>
+      <p>The care pathways for neuro-visual conditions are often fragmented across multiple specialties, leading to delayed insights and disjointed patient journeys.</p>
+    </div>
+    <div class="problem-grid">
+      <article class="problem-item"><span>01</span><h3>Fragmented Pathways</h3><p>Patients navigate disconnected care across Neurology, Ophthalmology, Paediatrics, Imaging (Radiology), and rehabilitation.</p></article>
+      <article class="problem-item"><span>02</span><h3>Lack of Longitudinal Visibility</h3><p>Critical clinical data remains siloed, making it difficult to track disease progression over time.</p></article>
+      <article class="problem-item"><span>03</span><h3>Need for Clinical Continuity</h3><p>There is an urgent need for better coordination and sustained collaboration to improve long-term outcomes.</p></article>
+    </div>
+  </section>
 
-  <div class="landing-footer"><span>Led by Dr. Trupti Kadam Lambat</span><span>English · हिंदी · Hinglish</span><span>All ages welcome</span></div>
+  <section id="leadership" class="landing-section leadership-section">
+    <div class="doctor-profile">
+      <p class="eyebrow">Our team</p>
+      <h2>Dr. Trupti Kadam Lambat</h2>
+      <p class="doctor-role">Founder, CEO &amp; Clinical Director &mdash; NeuroVisualis AI</p>
+      <p>Dr. Trupti Kadam Lambat is a fellowship trained Pediatric, Squint, Neuro, and Comprehensive Ophthalmologist with over 20 years of clinical and surgical experience. Her journey in ophthalmology has provided deep exposure to children with neurodevelopmental disorders, genetic syndromes, cerebral palsy, and complex neuro-ocular associations requiring long term multidisciplinary care. Through years of diagnosing and managing pediatric neuro visual disorders alongside neurologists, neurosurgeons, pediatricians, radiologists, rehabilitation experts, and families, she gained critical insights into the clinical, developmental, and emotional challenges faced by these children and their caregivers.</p>
+      <p>Her experience in treating complex strabismus, ocular surface diseases, neuro ophthalmic conditions, and ocular oncology related visual disorders further strengthened her understanding of the need for integrated, longitudinal, and technology enabled healthcare systems. The journey of families navigating rehabilitation, fragmented referrals, delayed diagnosis, and continuity of care in special needs children became the inspiration behind NeuroVisualis AI an initiative aimed at building India’s first longitudinal neuro ocular registry and collaborative digital ecosystem for neuro visual healthcare, research, and AI enabled preventive care.</p>
+    </div>
+  </section>
+
+  <footer class="landing-footer">
+    <a class="footer-brand" href="#landing-title"><img src="https://neurovistaai.netlify.app/assets/logo.png" alt="NeuroVisualis AI"/></a>
+    <p>Building Intelligent Digital Infrastructure for Neuro-Visual care.</p>
+    <span>&copy; 2026 NeuroVisualis AI. All rights reserved.</span>
+  </footer>
 </main>
 
 <!-- AUTH SCREEN — basic login/signup, shown after the landing page -->
 <div id="auth-screen">
-  <div class="auth-card">
-    <div class="welcome-title" style="font-size:26px;margin-bottom:4px">Neuro<span>Vista</span> AI</div>
-    <p class="auth-sub">Sign in to book your eye care appointment</p>
+  <div class="patient-auth-layout">
+    <section class="auth-card patient-auth-card" aria-labelledby="auth-heading">
+      <button id="auth-back-btn" class="auth-back-btn" type="button" aria-label="Back to NeuroVista home">&#8592;</button>
+      <img class="auth-brand-logo" src="https://neurovistaai.netlify.app/assets/logo.png" alt="NeuroVisualis AI"/>
+      <p class="auth-kicker">NEURO-VISUAL CARE</p>
+      <h2 id="auth-heading" class="auth-heading">Create your account</h2>
+      <p id="auth-subtitle" class="auth-sub">Register to continue to your AI care assistant.</p>
 
-    <div class="auth-tabs">
-      <button class="auth-tab active" data-tab="login">Log In</button>
-      <button class="auth-tab" data-tab="signup">Sign Up</button>
-    </div>
+      <div class="auth-tabs">
+        <button class="auth-tab" data-tab="login" type="button">Log In</button>
+        <button class="auth-tab active" data-tab="signup" type="button">Create Account</button>
+      </div>
 
-    <!-- Google / Phone OTP — the two options that work without a Gmail account,
-         shown above the password form since most rural patients will use one
-         of these instead. Buttons are disabled (with an explanatory title)
-         until firebase-config.js has real project keys filled in. -->
-    <div id="firebase-auth-options">
-      <button type="button" id="google-signin-btn" class="auth-submit-btn google-btn">
-        <span class="g-icon">G</span> Continue with Google
-      </button>
+      <!-- Google / Phone OTP — the two options that work without a Gmail account,
+           shown above the password form since most rural patients will use one
+           of these instead. Buttons are disabled (with an explanatory title)
+           until firebase-config.js has real project keys filled in. -->
+      <div id="firebase-auth-options">
+        <button type="button" id="google-signin-btn" class="auth-submit-btn google-btn">
+          <span class="g-icon">G</span> Continue with Google
+        </button>
 
-      <div class="auth-divider"><span>or use your phone number</span></div>
+        <div class="auth-divider"><span>or use your phone number</span></div>
 
-      <form id="phone-otp-request-form" class="auth-form" style="display:flex">
-        <input type="tel" id="phone-otp-number" placeholder="10-digit mobile number" autocomplete="tel" required/>
-        <button type="submit" class="auth-submit-btn">Send OTP</button>
+        <form id="phone-otp-request-form" class="auth-form" style="display:flex">
+          <input type="tel" id="phone-otp-number" placeholder="10-digit mobile number" autocomplete="tel" required/>
+          <button type="submit" class="auth-submit-btn">Send OTP</button>
+        </form>
+        <form id="phone-otp-verify-form" class="auth-form" style="display:none">
+          <input type="text" id="phone-otp-code" placeholder="Enter 6-digit OTP" inputmode="numeric" autocomplete="one-time-code" required/>
+          <button type="submit" class="auth-submit-btn">Verify &amp; Continue</button>
+          <button type="button" id="phone-otp-change-number" class="auth-secondary-button" style="width:100%">Use a different number</button>
+        </form>
+        <p id="firebase-config-status" class="auth-note" role="status"></p>
+        <!-- Invisible reCAPTCHA container Firebase Phone Auth requires -->
+        <div id="recaptcha-container"></div>
+
+        <div class="auth-divider"><span>or use a username &amp; password</span></div>
+      </div>
+
+      <!-- Log In -->
+      <form id="login-form" class="auth-form" style="display:none">
+        <input type="text" id="login-identifier" placeholder="Username, phone, or email" autocomplete="username" required/>
+        <input type="password" id="login-password" placeholder="Password" autocomplete="current-password" required/>
+        <button type="submit" class="auth-submit-btn">Sign In</button>
+        <button type="button" id="patient-forgot-link" class="auth-secondary-button">Forgot password?</button>
       </form>
-      <form id="phone-otp-verify-form" class="auth-form" style="display:none">
-        <input type="text" id="phone-otp-code" placeholder="Enter 6-digit OTP" inputmode="numeric" autocomplete="one-time-code" required/>
-        <button type="submit" class="auth-submit-btn">Verify &amp; Continue</button>
-        <button type="button" id="phone-otp-change-number" class="auth-tab" style="width:100%">Use a different number</button>
+      <form id="patient-forgot-form" class="auth-form" style="display:none">
+        <p class="auth-note">Enter the email on a password account. Google-only accounts should continue with Google; phone accounts can sign in with OTP.</p>
+        <input type="email" id="patient-forgot-email" placeholder="Account email" autocomplete="email" required/>
+        <button type="submit" class="auth-submit-btn">Send reset link</button>
+        <button type="button" id="patient-forgot-back" class="auth-secondary-button">Back to sign in</button>
       </form>
-      <!-- Invisible reCAPTCHA container Firebase Phone Auth requires -->
-      <div id="recaptcha-container"></div>
 
-      <div class="auth-divider"><span>or use a username &amp; password</span></div>
-    </div>
+      <!-- Sign Up -->
+      <form id="signup-form" class="auth-form">
+        <input type="text" id="signup-username" placeholder="Choose a username" autocomplete="username" required/>
+        <input type="text" id="signup-contact" placeholder="Phone number or email" autocomplete="tel email" required/>
+        <input type="password" id="signup-password" placeholder="Choose a password (min 6 chars)" autocomplete="new-password" required/>
+        <button type="submit" class="auth-submit-btn">Create Account</button>
+      </form>
 
-    <!-- Log In -->
-    <form id="login-form" class="auth-form">
-      <input type="text" id="login-identifier" placeholder="Username, phone, or email" autocomplete="username" required/>
-      <input type="password" id="login-password" placeholder="Password" autocomplete="current-password" required/>
-      <button type="submit" class="auth-submit-btn">Log In</button>
-    </form>
-
-    <!-- Sign Up -->
-    <form id="signup-form" class="auth-form" style="display:none">
-      <input type="text" id="signup-username" placeholder="Choose a username" autocomplete="username" required/>
-      <input type="text" id="signup-contact" placeholder="Phone number or email" autocomplete="tel email" required/>
-      <input type="password" id="signup-password" placeholder="Choose a password (min 6 chars)" autocomplete="new-password" required/>
-      <button type="submit" class="auth-submit-btn">Sign Up</button>
-    </form>
-
-    <div id="auth-error" class="auth-error"></div>
-    <p class="auth-note">🔔 We'll use your phone/email to send your appointment confirmation.</p>
+      <div id="auth-error" class="auth-error"></div>
+      <p class="auth-note">Your account keeps your care journey connected across visits.</p>
+    </section>
+    <aside class="patient-auth-visual" aria-label="NeuroVisualis AI clinician-led care">
+      <a class="patient-auth-visual-brand" href="/" aria-label="NeuroVisualis AI home">
+        <img src="https://neurovistaai.netlify.app/assets/logo.png" alt="NeuroVisualis AI"/>
+      </a>
+      <div class="patient-auth-visual-copy">
+        <p>NEUROVISUALIS AI · CLINICIAN-LED CARE</p>
+        <h2>Earlier insight.<br/>Connected care.</h2>
+        <span>One connected care journey for patients, families, and clinicians.</span>
+      </div>
+    </aside>
   </div>
 </div>
 
@@ -160,6 +198,84 @@
   </div>
 </div>
 
+<div id="mobile-app-shell" hidden>
+  <header class="mobile-app-header">
+    <a class="mobile-app-brand" href="#mobile-home" aria-label="NeuroVista home"><img src="https://neurovistaai.netlify.app/assets/logo.png" alt="NeuroVisualis AI"/></a>
+    <div class="mobile-header-actions">
+      <button class="mobile-header-icon" type="button" data-mobile-view="records" data-record-target="notifications" aria-label="Notifications">♧</button>
+      <button id="mobile-profile-shortcut" class="mobile-profile-shortcut" type="button" data-mobile-view="profile" aria-label="Profile">NV</button>
+    </div>
+  </header>
+
+  <main class="mobile-app-main">
+    <section class="mobile-screen" data-mobile-screen="home">
+      <div class="mobile-home-heading"><div><p class="mobile-eyebrow">NEUROVISTA CARE</p><h1>Good to see you, <span id="mobile-user-name">there</span>.</h1></div><span class="mobile-status-dot" aria-label="Care profile active"></span></div>
+      <section class="mobile-patient-summary"><div class="mobile-patient-avatar" id="mobile-patient-avatar">NV</div><div><span>ACTIVE CARE PROFILE</span><h2 id="mobile-patient-name">Your care profile</h2><p id="mobile-patient-meta">Continue with the AI assistant to begin.</p></div><span id="mobile-patient-state" class="mobile-state-pill">Ready</span></section>
+      <section class="mobile-assistant-prompt"><div><span class="mobile-assistant-mark">✦</span><div><strong>Your AI care assistant</strong><p>Continue your care journey with guided support.</p></div></div><button type="button" data-mobile-view="assistant" aria-label="Open AI Assistant">&#8594;</button></section>
+      <div class="mobile-section-title"><h2>Your care</h2><span>QUICK ACCESS</span></div>
+      <div class="mobile-quick-grid">
+        <button type="button" data-mobile-view="assistant"><span class="mobile-quick-icon ai">✦</span><strong>AI Assistant</strong><small>Continue your care</small></button>
+        <button type="button" data-mobile-view="appointments"><span class="mobile-quick-icon appointments">◷</span><strong>Appointments</strong><small>Visits and calls</small></button>
+        <button type="button" data-mobile-view="records" data-record-target="reports"><span class="mobile-quick-icon reports">▤</span><strong>Reports</strong><small>View your documents</small></button>
+        <button type="button" data-mobile-view="records" data-record-target="prescriptions"><span class="mobile-quick-icon prescription">Rx</span><strong>Prescriptions</strong><small>Medication plan</small></button>
+        <button type="button" data-mobile-view="records" data-record-target="billing"><span class="mobile-quick-icon billing">₹</span><strong>Billing</strong><small>Visit charges</small></button>
+        <button type="button" data-mobile-view="records" data-record-target="notifications"><span class="mobile-quick-icon notifications">♧</span><strong>Notifications</strong><small>Care updates</small></button>
+      </div>
+      <section class="mobile-doctor-note"><p class="mobile-eyebrow">YOUR CLINICAL TEAM</p><strong>Dr. Trupti Kadam Lambat</strong><span>Founder, CEO &amp; Clinical Director · NeuroVisualis AI</span><p>Fellowship-trained Pediatric, Squint, Neuro, and Comprehensive Ophthalmologist with over 20 years of clinical and surgical experience.</p></section>
+    </section>
+
+    <section class="mobile-screen" data-mobile-screen="assistant" hidden>
+      <div class="mobile-screen-heading"><div><p class="mobile-eyebrow">NEUROVISTA AI</p><h1>AI Assistant</h1><p>Guided support for your care journey.</p></div></div>
+      <div id="mobile-assistant-host"></div>
+    </section>
+
+    <section class="mobile-screen" data-mobile-screen="appointments" hidden>
+      <div class="mobile-screen-heading"><div><p class="mobile-eyebrow">CARE PLAN</p><h1>Appointments</h1><p>Review visits and request a video appointment.</p></div></div>
+      <div id="mobile-appointments-content"><p class="mobile-empty-state">Sign in and complete your patient profile to view appointment details.</p></div>
+      <form id="mobile-appointment-form" class="mobile-form" hidden>
+        <h2>Request a video visit</h2>
+        <label>Preferred date and time<input id="mobile-appointment-time" type="datetime-local" required/></label>
+        <button class="mobile-primary-button" type="submit">Request appointment</button>
+        <p id="mobile-appointment-status" role="status"></p>
+      </form>
+    </section>
+
+    <section class="mobile-screen" data-mobile-screen="records" hidden>
+      <div class="mobile-screen-heading"><div><p class="mobile-eyebrow">YOUR HEALTH INFORMATION</p><h1 id="mobile-records-title">Reports</h1><p id="mobile-records-subtitle">Your visit documents and care information.</p></div></div>
+      <div class="mobile-record-tabs" role="tablist" aria-label="Patient records">
+        <button type="button" role="tab" data-record-tab="reports" class="active">Reports</button>
+        <button type="button" role="tab" data-record-tab="prescriptions">Prescriptions</button>
+        <button type="button" role="tab" data-record-tab="billing">Billing</button>
+        <button type="button" role="tab" data-record-tab="notifications">Notifications</button>
+      </div>
+      <section class="mobile-record-panel" data-record-panel="reports">
+        <div class="mobile-record-row"><div><strong>Registration summary</strong><small>Patient information and registration details</small></div><button id="mobile-registration-report" class="mobile-outline-button" type="button" disabled>Download</button></div>
+        <div class="mobile-record-row"><div><strong>Appointment summary</strong><small>Visit details and appointment information</small></div><button id="mobile-appointment-report" class="mobile-outline-button" type="button" disabled>Download</button></div>
+        <p id="mobile-report-status" class="mobile-muted" role="status">Reports will appear here after registration.</p>
+      </section>
+      <section class="mobile-record-panel" data-record-panel="prescriptions" hidden><div class="mobile-empty-note"><span>Rx</span><strong>Prescriptions</strong><p>Medication records will appear here when shared by your care team.</p></div></section>
+      <section class="mobile-record-panel" data-record-panel="billing" hidden><div class="mobile-empty-note"><span>₹</span><strong>Billing</strong><p>Billing history is not connected to this patient account yet.</p></div></section>
+      <section class="mobile-record-panel" data-record-panel="notifications" hidden><div id="mobile-notifications-content" class="mobile-empty-note"><span>♧</span><strong>Care notifications</strong><p>Appointment and care updates will appear here.</p></div></section>
+    </section>
+
+    <section class="mobile-screen" data-mobile-screen="profile" hidden>
+      <div class="mobile-screen-heading"><div><p class="mobile-eyebrow">ACCOUNT</p><h1>Profile</h1><p>Your account and care information.</p></div></div>
+      <section class="mobile-profile-card"><div class="mobile-profile-avatar" id="mobile-profile-avatar">NV</div><div><h2 id="mobile-profile-name">Patient account</h2><p id="mobile-profile-contact">Sign-in details</p></div></section>
+      <section class="mobile-profile-section"><h2>Patient details</h2><div id="mobile-profile-patient" class="mobile-muted">No patient profile yet.</div></section>
+      <section class="mobile-profile-section"><h2>About your care team</h2><strong>Dr. Trupti Kadam Lambat</strong><p>Founder, CEO &amp; Clinical Director — NeuroVisualis AI</p><p>Fellowship-trained Pediatric, Squint, Neuro, and Comprehensive Ophthalmologist with over 20 years of clinical and surgical experience.</p></section>
+      <button id="mobile-logout-btn" class="mobile-logout-button" type="button">Sign out</button>
+    </section>
+  </main>
+
+  <nav class="mobile-bottom-nav" aria-label="Patient app navigation">
+    <button type="button" data-mobile-view="home" class="active"><span>⌂</span><small>Home</small></button>
+    <button type="button" data-mobile-view="assistant"><span>✦</span><small>AI</small></button>
+    <button type="button" data-mobile-view="appointments"><span>◷</span><small>Visits</small></button>
+    <button type="button" data-mobile-view="records" data-record-target="reports"><span>▤</span><small>Records</small></button>
+    <button type="button" data-mobile-view="profile"><span>◉</span><small>Profile</small></button>
+  </nav>
+</div>
+
 <!-- ────────────────────────────────────────────────────────────────────────── -->
 <!-- WELCOME SCREEN — shown on first load, auto voice greeting                  -->
 <!-- ────────────────────────────────────────────────────────────────────────── -->
@@ -195,7 +311,7 @@
 
   <button id="get-started-btn" class="get-started-btn">Get Started →</button>
 
-  <p class="welcome-lang-note">🌐 English by default — you can change the language anytime from the menu</p>
+  <p class="welcome-lang-note">🌐 English by default you can change the language anytime from the menu</p>
 </div>
 
 
@@ -376,15 +492,14 @@
 </div>
 
 <!-- Firebase (Google Sign-In + Phone OTP) — compat build, loaded before
-     app.js so firebase-client.js can use the global `firebase` object.
-     Only ~fills in real project keys in firebase-config.js; the app works
-     fine (password login only) if that file is left with placeholders. -->
+     firebase-client.js. The public Web App config is read from the backend;
+     username/password login remains available when Firebase is unconfigured. -->
 <script src="https://www.gstatic.com/firebasejs/10.13.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.1/firebase-auth-compat.js"></script>
-<script src="static/js/firebase-config.js"></script>
-<script src="static/js/firebase-client.js"></script>
+<script src="static/js/firebase-config.js?v=2"></script>
+<script src="static/js/firebase-client.js?v=2"></script>
 
-<script type="module" src="static/js/app.js?v=3"></script>
+<script type="module" src="static/js/app.js?v=7"></script>
 
 <!-- Sync mobile voice toggle with desktop -->
 <script>

@@ -5,6 +5,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from typing import Optional
 from config import ADMIN_PASSWORD, UPLOAD_FOLDER
+from models.auth_security import require_admin_credential
 from models.database import (save_exam_finding, get_exam_findings, get_patient,
                               save_gaze_photo, get_gaze_photos, delete_gaze_photo,
                               set_gaze_photo_crop, save_file)
@@ -17,10 +18,7 @@ ALLOWED_IMG_EXT = {".jpg", ".jpeg", ".png"}
 
 
 def _check_password(x_admin_password: Optional[str]):
-    if not ADMIN_PASSWORD:
-        raise HTTPException(503, "Admin panel is disabled — set ADMIN_PASSWORD in backend/.env")
-    if not x_admin_password or x_admin_password != ADMIN_PASSWORD:
-        raise HTTPException(401, "Incorrect admin password.")
+    require_admin_credential(x_admin_password, ADMIN_PASSWORD)
 
 
 class VoiceNote(BaseModel):
@@ -253,11 +251,12 @@ async def list_gaze_photos(patient_id: int, x_admin_password: Optional[str] = He
 
 
 @router.get("/gaze-photo-file/{patient_id}/{position}")
-async def get_gaze_photo_file(patient_id: int, position: str, password: Optional[str] = None):
-    """Serves the actual image file. Takes the password as a query param
-    (not a header) since this URL is used directly as an <img src>, which
-    can't attach custom headers."""
-    _check_password(password)
+async def get_gaze_photo_file(
+    patient_id: int,
+    position: str,
+    x_admin_password: Optional[str] = Header(None),
+):
+    _check_password(x_admin_password)
     photos = {p["position"]: p for p in get_gaze_photos(patient_id)}
     photo = photos.get(position)
     if not photo:

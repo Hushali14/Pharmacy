@@ -1,14 +1,22 @@
 from __future__ import annotations
 import os, uuid
-from fastapi import APIRouter, HTTPException, Header, UploadFile, File, Form
+import hmac
+from fastapi import APIRouter, HTTPException, Header, Request, UploadFile, File, Form
 from fastapi.responses import Response
 from pydantic import BaseModel
 from typing import Optional
-from config import ADMIN_PASSWORD, ADMIN_USERNAME, UPLOAD_FOLDER
+from config import UPLOAD_FOLDER, staff_env_credentials
+from models.auth_security import (
+    has_validated_staff_role, new_auth_session, verify_password,
+)
 from models.database import (get_all_patients, get_full_record, get_patient, save_file,
                               update_patient, save_history_field, save_symptom_field,
                               save_appointment_field, get_video_sessions,
-                              schedule_video_session)
+                              schedule_video_session, get_staff_account,
+                              get_exam_findings, get_gaze_photos, get_medications,
+                              get_patient_file_by_id)
+from staff_portal import (check_login_throttle, clear_login_failures,
+                          record_login_failure, require_portal_key)
 from models.pdf_reports import generate_registration_pdf, generate_appointment_pdf
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
@@ -17,12 +25,13 @@ ALLOWED_REPORT_EXT = {".pdf", ".jpg", ".jpeg", ".png", ".docx"}
 
 
 def _check_password(x_admin_password: Optional[str]):
-    """Simple shared-password gate for the doctor's admin panel — no
-    per-user accounts, just one password stored in .env. Deliberately
-    lightweight: this is a clinic-internal tool, not a public-facing login."""
-    if not ADMIN_PASSWORD:
-        raise HTTPException(status_code=503, detail="Admin panel is disabled — set ADMIN_PASSWORD in backend/.env")
-    if not x_admin_password or x_admin_password != ADMIN_PASSWORD:
+    """Checks the server-side admin credential for protected panel requests."""
+    if has_validated_staff_role("admin"):
+        return
+    account = get_staff_account("admin")
+    if not account or not account.get("setup_done"):
+        raise HTTPException(status_code=503, detail="Admin login is not configured.")
+    if not x_admin_password or not verify_password(x_admin_password, account["password_hash"]):
         raise HTTPException(status_code=401, detail="Incorrect admin password.")
 
 
@@ -36,15 +45,40 @@ class VideoSchedule(BaseModel):
 
 
 @router.post("/login")
-async def login(data: LoginCheck):
-    """Validates username + password so the frontend can show a clear
-    success/failure message before storing the password for subsequent
-    requests. Username is a single configured value (ADMIN_USERNAME in
-    .env) — this is still a one-doctor clinic tool, not multi-account."""
-    if data.username.strip().lower() != ADMIN_USERNAME.strip().lower():
+async def login(data: LoginCheck, request: Request):
+    """Validates staff credentials before the browser opens the admin panel."""
+    require_portal_key(request)
+    check_login_throttle(request, "admin")
+    account = get_staff_account("admin")
+    env_username, env_password = staff_env_credentials("admin")
+    account_ready = bool(account and account.get("setup_done"))
+    env_ready = bool(env_username and env_password)
+    if not account_ready and not env_ready:
+        raise HTTPException(status_code=503, detail="Doctor account is not set up yet. Complete first-time setup.")
+    account_matches = bool(
+        account_ready
+        and data.username.strip().casefold() == account["username"].strip().casefold()
+        and verify_password(data.password, account["password_hash"])
+    )
+    env_matches = bool(
+        env_ready
+        and hmac.compare_digest(
+            data.username.strip().casefold().encode("utf-8"),
+            env_username.strip().casefold().encode("utf-8"),
+        )
+        and hmac.compare_digest(data.password.encode("utf-8"), env_password.encode("utf-8"))
+    )
+    valid_credentials = account_matches or env_matches
+    if not valid_credentials:
+        record_login_failure(request, "admin")
         raise HTTPException(status_code=401, detail="Incorrect username or password.")
-    _check_password(data.password)
-    return {"ok": True}
+    clear_login_failures(request, "admin")
+    session = new_auth_session("admin", "admin")
+    username = account["username"] if account_matches else env_username
+    return {
+        "ok": True, "role": "admin", "username": username,
+        "token": session["token"], "expires_at": session["expires_at"],
+    }
 
 
 @router.get("/stats")
@@ -223,3 +257,55 @@ async def admin_gaze_pdf(patient_id: int, x_admin_password: Optional[str] = Head
     pdf_bytes = generate_gaze_grid_pdf(patient, get_gaze_photos(patient_id), photo_dir)
     return Response(content=pdf_bytes, media_type="application/pdf",
                      headers={"Content-Disposition": f'inline; filename="gaze_grid_{patient_id}.pdf"'})
+
+
+@router.post("/patients/{patient_id}/report/checkup")
+async def create_checkup_report(patient_id: int, x_admin_password: Optional[str] = Header(None)):
+    """Generate and save one combined clinical report for the completed checkup."""
+    _check_password(x_admin_password)
+    patient = get_patient(patient_id)
+    if not patient:
+        raise HTTPException(status_code=404, detail="Patient not found")
+
+    from models.pdf_reports import generate_checkup_report_pdf
+
+    photo_dir = os.path.join(UPLOAD_FOLDER, str(patient_id), "gaze")
+    pdf_bytes = generate_checkup_report_pdf(
+        patient,
+        get_exam_findings(patient_id),
+        get_gaze_photos(patient_id),
+        photo_dir,
+        get_medications(patient_id, active_only=False),
+    )
+    report_dir = os.path.join(UPLOAD_FOLDER, str(patient_id), "checkup_report")
+    os.makedirs(report_dir, exist_ok=True)
+    file_name = f"checkup_report_{patient_id}_{uuid.uuid4().hex[:8]}.pdf"
+    file_path = os.path.join(report_dir, file_name)
+    with open(file_path, "wb") as report_file:
+        report_file.write(pdf_bytes)
+    file_id = save_file(patient_id, file_name, file_path, "checkup_report")
+    return {"file_id": file_id, "file_name": file_name}
+
+
+@router.get("/patients/{patient_id}/report/checkup/{file_id}")
+async def get_checkup_report(
+    patient_id: int,
+    file_id: int,
+    inline: bool = False,
+    x_admin_password: Optional[str] = Header(None),
+):
+    """Serve a generated full checkup report for viewing or downloading."""
+    _check_password(x_admin_password)
+    report = get_patient_file_by_id(file_id)
+    if (not report or report.get("patient_id") != patient_id
+            or report.get("file_type") != "checkup_report"
+            or not os.path.isfile(report.get("file_path", ""))):
+        raise HTTPException(status_code=404, detail="Checkup report not found")
+    with open(report["file_path"], "rb") as report_file:
+        pdf_bytes = report_file.read()
+    disposition = "inline" if inline else "attachment"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'{disposition}; filename="{report["file_name"]}"'},
+    )

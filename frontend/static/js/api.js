@@ -1,11 +1,7 @@
 // NeuroVista AI — API Client
 // Groq key NEVER here — stays on server
-// Auto-detects backend URL (same origin on Render, localhost in dev)
-
-const isLocal = ["localhost","127.0.0.1"].includes(location.hostname);
-export const BASE = isLocal
-  ? "http://localhost:8000/api"
-  : `${location.origin}/api`;     // same domain on Render single deploy
+// The backend serves this frontend in both local and hosted deployments.
+export const BASE = `${location.origin}/api`;
 
 async function req(path, opts = {}) {
   try {
@@ -51,7 +47,16 @@ export const API = {
   appointmentReportUrl:  pid => `${BASE}/patients/${pid}/report/appointment`,
   signup: data => req("/auth/signup", { method:"POST", body:JSON.stringify(data) }),
   login:  data => req("/auth/login",  { method:"POST", body:JSON.stringify(data) }),
+  forgotPassword: (account_type, email) => req("/auth/password/forgot", {
+    method:"POST", body:JSON.stringify({ account_type, email }),
+  }),
   firebaseLogin: idToken => req("/auth/firebase-login", { method:"POST", body:JSON.stringify({ id_token: idToken }) }),
+  validateSession: (token, account_type) => req("/auth/session", {
+    method:"POST", body:JSON.stringify({ token, account_type }),
+  }),
+  logoutSession: token => req("/auth/logout", {
+    method:"POST", body:JSON.stringify({ token }), keepalive:true,
+  }),
   getByUser: userId => req(`/patients/by-user/${userId}`),
   getVideoSessions: pid => req(`/patients/${pid}/video-sessions`),
   scheduleVideoSession: (pid, requested_at) => req(`/patients/${pid}/video-sessions`, { method:"POST", body:JSON.stringify({ patient_id: pid, requested_at }) }),

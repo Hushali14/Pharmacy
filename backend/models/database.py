@@ -1,8 +1,18 @@
 from __future__ import annotations
 import sqlite3, hashlib
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional, List, Dict
 from config import DB_NAME, DATABASE_URL
+
+
+class _SQLiteCursor(sqlite3.Cursor):
+    def execute(self, query, parameters=()):
+        return super().execute(query.replace("%s", "?"), parameters)
+
+
+class _SQLiteConnection(sqlite3.Connection):
+    def cursor(self, factory=None):
+        return super().cursor(factory or _SQLiteCursor)
 
 
 def is_postgres() -> bool:
@@ -15,9 +25,27 @@ def get_conn():
         from psycopg.rows import dict_row
         conn = psycopg.connect(DATABASE_URL, row_factory=dict_row)
         return conn
-    conn = sqlite3.connect(DB_NAME)
+    conn = sqlite3.connect(DB_NAME, factory=_SQLiteConnection)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def _insert_id(cursor, query, params) -> int:
+    """Insert a row and return its generated ID on either supported backend."""
+    if is_postgres():
+        cursor.execute(f"{query} RETURNING id", params)
+        row = cursor.fetchone()
+        if row is None:
+            raise RuntimeError("INSERT did not return an id")
+        return row["id"]
+
+    cursor.execute(query, params)
+    cursor.execute("SELECT last_insert_rowid()")
+    row = cursor.fetchone()
+    if row is None:
+        raise RuntimeError("INSERT did not return an id")
+    return row[0]
+
 
 def compute_age_years(dob_str: str) -> int:
     """Computes whole-years age from a 'YYYY-MM-DD' date-of-birth string.
@@ -163,6 +191,38 @@ def init_db():
             created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )""")
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_firebase_uid ON users(firebase_uid)")
+        c.execute("""CREATE TABLE IF NOT EXISTS staff_accounts (
+            role          TEXT PRIMARY KEY,
+            username      TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            recovery_email TEXT NOT NULL DEFAULT '',
+            updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )""")
+        c.execute("""CREATE TABLE IF NOT EXISTS auth_sessions (
+            token_hash   TEXT PRIMARY KEY,
+            account_type TEXT NOT NULL,
+            account_id   TEXT NOT NULL,
+            expires_at   TIMESTAMP NOT NULL,
+            created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )""")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_auth_sessions_expiry ON auth_sessions(expires_at)")
+        c.execute("""CREATE TABLE IF NOT EXISTS password_reset_tokens (
+            token_hash   TEXT PRIMARY KEY,
+            account_type TEXT NOT NULL,
+            account_id   TEXT NOT NULL,
+            request_key  TEXT NOT NULL,
+            request_ip   TEXT NOT NULL,
+            expires_at   TIMESTAMP NOT NULL,
+            used_at      TIMESTAMP,
+            created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )""")
+        c.execute(
+            "ALTER TABLE password_reset_tokens ADD COLUMN IF NOT EXISTS request_ip TEXT NOT NULL DEFAULT ''"
+        )
+        c.execute("""CREATE INDEX IF NOT EXISTS idx_password_reset_rate_limit
+                     ON password_reset_tokens(request_key, created_at)""")
+        c.execute("""CREATE INDEX IF NOT EXISTS idx_password_reset_ip_rate_limit
+                     ON password_reset_tokens(request_ip, created_at)""")
         c.execute("""CREATE TABLE IF NOT EXISTS exam_findings (
             id           BIGSERIAL PRIMARY KEY,
             patient_id   INTEGER NOT NULL,
@@ -524,6 +584,42 @@ def init_db():
             except sqlite3.OperationalError:
                 pass  # column already exists
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_firebase_uid ON users(firebase_uid)")
+        c.execute("""CREATE TABLE IF NOT EXISTS staff_accounts (
+            role          TEXT PRIMARY KEY,
+            username      TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            recovery_email TEXT NOT NULL DEFAULT '',
+            updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )""")
+        c.execute("""CREATE TABLE IF NOT EXISTS auth_sessions (
+            token_hash   TEXT PRIMARY KEY,
+            account_type TEXT NOT NULL,
+            account_id   TEXT NOT NULL,
+            expires_at   TIMESTAMP NOT NULL,
+            created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )""")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_auth_sessions_expiry ON auth_sessions(expires_at)")
+        c.execute("""CREATE TABLE IF NOT EXISTS password_reset_tokens (
+            token_hash   TEXT PRIMARY KEY,
+            account_type TEXT NOT NULL,
+            account_id   TEXT NOT NULL,
+            request_key  TEXT NOT NULL,
+            request_ip   TEXT NOT NULL,
+            expires_at   TIMESTAMP NOT NULL,
+            used_at      TIMESTAMP,
+            created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )""")
+        try:
+            c.execute(
+                "ALTER TABLE password_reset_tokens ADD COLUMN request_ip TEXT NOT NULL DEFAULT ''"
+            )
+        except sqlite3.OperationalError as exc:
+            if "duplicate column name" not in str(exc).casefold():
+                raise
+        c.execute("""CREATE INDEX IF NOT EXISTS idx_password_reset_rate_limit
+                     ON password_reset_tokens(request_key, created_at)""")
+        c.execute("""CREATE INDEX IF NOT EXISTS idx_password_reset_ip_rate_limit
+                     ON password_reset_tokens(request_ip, created_at)""")
 
         # Doctor's in-person exam findings (Strabismus Evaluation Sheet) — one row
         # per clinical field, per patient, with right/left eye values. Free-form
@@ -740,6 +836,27 @@ def init_db():
             FOREIGN KEY(patient_id) REFERENCES patients(id)
         )""")
 
+    # ── Staff (doctor / pharmacy) first-time setup ───────────────────────
+    # setup_done=0 means the account has not been created by a real person yet
+    # (older databases may hold env-seeded rows — those are ignored until the
+    # owner completes the one-time setup).
+    if is_postgres():
+        c.execute("ALTER TABLE staff_accounts ADD COLUMN IF NOT EXISTS setup_done INTEGER NOT NULL DEFAULT 0")
+    else:
+        try:
+            c.execute("ALTER TABLE staff_accounts ADD COLUMN setup_done INTEGER NOT NULL DEFAULT 0")
+        except sqlite3.OperationalError:
+            pass
+    c.execute("""CREATE TABLE IF NOT EXISTS staff_otps (
+        role          TEXT PRIMARY KEY,
+        code_hash     TEXT NOT NULL,
+        expires_at    TIMESTAMP NOT NULL,
+        attempts      INTEGER NOT NULL DEFAULT 0,
+        last_sent_at  TIMESTAMP NOT NULL,
+        window_start  TIMESTAMP NOT NULL,
+        sent_in_window INTEGER NOT NULL DEFAULT 1
+    )""")
+
     conn.commit(); conn.close()
     print("✅ DB initialized — 6 Layer-1 agents + 13 CareFlow-gap agent tables ready")
 
@@ -750,14 +867,13 @@ def save_patient(child_name, child_age_years, guardian_name, phone,
                  guardian_relation="Parent", address=None, language="en",
                  user_id=None, aadhaar_number=None) -> int:
     conn = get_conn(); c = conn.cursor()
-    c.execute("""INSERT INTO patients
+    pid = _insert_id(c, """INSERT INTO patients
         (user_id,child_name,child_age_years,child_age_months,child_dob,child_sex,
          guardian_name,guardian_relation,phone,address,language,aadhaar_number)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+        VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
         (user_id,child_name,child_age_years,child_age_months,child_dob,child_sex,
          guardian_name,guardian_relation,phone,address,language,aadhaar_number))
-    conn.commit(); pid = c.lastrowid; conn.close()
-    assert pid is not None, "INSERT should always produce a rowid"
+    conn.commit(); conn.close()
     return pid
 
 def get_patients_by_user(user_id: int) -> List[Dict]:
@@ -765,29 +881,29 @@ def get_patients_by_user(user_id: int) -> List[Dict]:
     used so a returning user sees 'you already registered' instead of being
     walked through registration again from scratch."""
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM patients WHERE user_id=? ORDER BY created_at DESC", (user_id,))
+    c.execute("SELECT * FROM patients WHERE user_id=%s ORDER BY created_at DESC", (user_id,))
     rows = c.fetchall(); conn.close()
     return [dict(r) for r in rows]
 
 def save_message(patient_id, role, message, language="en", module=1):
     conn = get_conn(); c = conn.cursor()
-    c.execute("INSERT INTO conversations(patient_id,module,role,message,language) VALUES(?,?,?,?,?)",
+    c.execute("INSERT INTO conversations(patient_id,module,role,message,language) VALUES(%s,%s,%s,%s,%s)",
               (patient_id, module, role, message, language))
     conn.commit(); conn.close()
 
 def get_history(patient_id, module=None) -> List[Dict]:
     conn = get_conn(); c = conn.cursor()
     if module:
-        c.execute("SELECT role,message FROM conversations WHERE patient_id=? AND module=? ORDER BY id ASC",
+        c.execute("SELECT role,message FROM conversations WHERE patient_id=%s AND module=%s ORDER BY id ASC",
                   (patient_id, module))
     else:
-        c.execute("SELECT role,message FROM conversations WHERE patient_id=? ORDER BY id ASC", (patient_id,))
+        c.execute("SELECT role,message FROM conversations WHERE patient_id=%s ORDER BY id ASC", (patient_id,))
     rows = c.fetchall(); conn.close()
     return [{"role": r["role"], "content": r["message"]} for r in rows]
 
 def get_patient(pid) -> Optional[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM patients WHERE id=?", (pid,))
+    c.execute("SELECT * FROM patients WHERE id=%s", (pid,))
     row = c.fetchone(); conn.close()
     return dict(row) if row else None
 
@@ -801,37 +917,37 @@ def get_all_patients() -> List[Dict]:
 
 def get_consent(patient_id) -> Optional[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM consent WHERE patient_id=?", (patient_id,))
+    c.execute("SELECT * FROM consent WHERE patient_id=%s", (patient_id,))
     row = c.fetchone(); conn.close()
     return dict(row) if row else None
 
 def get_appointment(patient_id) -> Optional[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM appointments WHERE patient_id=?", (patient_id,))
+    c.execute("SELECT * FROM appointments WHERE patient_id=%s", (patient_id,))
     row = c.fetchone(); conn.close()
     return dict(row) if row else None
 
 def get_clinical_history(patient_id) -> Optional[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM clinical_history WHERE patient_id=?", (patient_id,))
+    c.execute("SELECT * FROM clinical_history WHERE patient_id=%s", (patient_id,))
     row = c.fetchone(); conn.close()
     return dict(row) if row else None
 
 def get_symptoms(patient_id) -> Optional[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM symptoms WHERE patient_id=?", (patient_id,))
+    c.execute("SELECT * FROM symptoms WHERE patient_id=%s", (patient_id,))
     row = c.fetchone(); conn.close()
     return dict(row) if row else None
 
 def get_patient_files(patient_id) -> List[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM patient_files WHERE patient_id=? ORDER BY uploaded_at DESC", (patient_id,))
+    c.execute("SELECT * FROM patient_files WHERE patient_id=%s ORDER BY uploaded_at DESC", (patient_id,))
     rows = c.fetchall(); conn.close()
     return [dict(r) for r in rows]
 
 def get_patient_file_by_id(file_id: int) -> Optional[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM patient_files WHERE id=?", (file_id,))
+    c.execute("SELECT * FROM patient_files WHERE id=%s", (file_id,))
     row = c.fetchone(); conn.close()
     return dict(row) if row else None
 
@@ -854,7 +970,7 @@ def get_video_sessions(patient_id: Optional[int] = None) -> List[Dict]:
     if patient_id is None:
         c.execute("SELECT v.*, p.child_name FROM video_sessions v JOIN patients p ON p.id=v.patient_id ORDER BY v.scheduled_at ASC")
     else:
-        c.execute("SELECT v.*, p.child_name FROM video_sessions v JOIN patients p ON p.id=v.patient_id WHERE v.patient_id=? ORDER BY v.scheduled_at ASC", (patient_id,))
+        c.execute("SELECT v.*, p.child_name FROM video_sessions v JOIN patients p ON p.id=v.patient_id WHERE v.patient_id=%s ORDER BY v.scheduled_at ASC", (patient_id,))
     rows = c.fetchall(); conn.close()
     return [dict(r) for r in rows]
 
@@ -870,7 +986,7 @@ def schedule_video_session(patient_id: int, requested_at: str) -> Dict:
     for offset in range(0, 48):
         candidate = requested + timedelta(minutes=30 * offset)
         value = candidate.isoformat()
-        c.execute("SELECT 1 FROM video_sessions WHERE scheduled_at=? AND status='scheduled'", (value,))
+        c.execute("SELECT 1 FROM video_sessions WHERE scheduled_at=%s AND status='scheduled'", (value,))
         if not c.fetchone():
             chosen = value
             break
@@ -878,19 +994,27 @@ def schedule_video_session(patient_id: int, requested_at: str) -> Dict:
         conn.close()
         raise ValueError("No video slots are available in the next 24 hours")
     meeting_url = f"https://meet.jit.si/NeuroVista-{patient_id}-{int(datetime.now().timestamp())}"
+    integrity_errors = (sqlite3.IntegrityError,)
+    if is_postgres():
+        import psycopg
+        integrity_errors += (psycopg.IntegrityError,)
     try:
-        c.execute("INSERT INTO video_sessions(patient_id, scheduled_at, meeting_url) VALUES(?,?,?)", (patient_id, chosen, meeting_url))
+        video_id = _insert_id(
+            c,
+            "INSERT INTO video_sessions(patient_id, scheduled_at, meeting_url) VALUES(%s,%s,%s)",
+            (patient_id, chosen, meeting_url),
+        )
         conn.commit()
-    except sqlite3.IntegrityError:
+    except integrity_errors:
         conn.rollback(); conn.close()
         return schedule_video_session(patient_id, (datetime.fromisoformat(chosen) + timedelta(minutes=30)).isoformat())
-    c.execute("SELECT v.*, p.child_name FROM video_sessions v JOIN patients p ON p.id=v.patient_id WHERE v.id=?", (c.lastrowid,))
+    c.execute("SELECT v.*, p.child_name FROM video_sessions v JOIN patients p ON p.id=v.patient_id WHERE v.id=%s", (video_id,))
     row = dict(c.fetchone()); conn.close()
     return row
 
 def advance_module(patient_id, module):
     conn = get_conn(); c = conn.cursor()
-    c.execute("UPDATE patients SET current_module=? WHERE id=?", (module, patient_id))
+    c.execute("UPDATE patients SET current_module=%s WHERE id=%s", (module, patient_id))
     conn.commit(); conn.close()
 
 def update_patient_language(patient_id, language):
@@ -898,7 +1022,7 @@ def update_patient_language(patient_id, language):
     page reloads and so the admin panel / PDFs reflect the current choice —
     not just the language picked once at registration time."""
     conn = get_conn(); c = conn.cursor()
-    c.execute("UPDATE patients SET language=? WHERE id=?", (language, patient_id))
+    c.execute("UPDATE patients SET language=%s WHERE id=%s", (language, patient_id))
     conn.commit(); conn.close()
 
 _ALLOWED_PATIENT_FIELDS = {
@@ -918,15 +1042,18 @@ def update_patient(patient_id: int, fields: dict):
     if "child_dob" in fields:
         fields["child_age_years"] = compute_age_years(fields["child_dob"])
     conn = get_conn(); c = conn.cursor()
-    set_clause = ", ".join(f"{k}=?" for k in fields)
-    c.execute(f"UPDATE patients SET {set_clause} WHERE id=?", (*fields.values(), patient_id))
+    set_clause = ", ".join(f"{k}=%s" for k in fields)
+    c.execute(f"UPDATE patients SET {set_clause} WHERE id=%s", (*fields.values(), patient_id))
     conn.commit(); conn.close()
 
 def save_file(patient_id, file_name, file_path, file_type="general"):
     conn = get_conn(); c = conn.cursor()
-    c.execute("INSERT INTO patient_files(patient_id,file_name,file_path,file_type) VALUES(?,?,?,?)",
-              (patient_id, file_name, file_path, file_type))
-    conn.commit(); file_id = c.lastrowid; conn.close()
+    file_id = _insert_id(
+        c,
+        "INSERT INTO patient_files(patient_id,file_name,file_path,file_type) VALUES(%s,%s,%s,%s)",
+        (patient_id, file_name, file_path, file_type),
+    )
+    conn.commit(); conn.close()
     return file_id
 
 # ── Module progress state machine ──────────────────────────────────────────
@@ -935,18 +1062,18 @@ def save_file(patient_id, file_name, file_path, file_type="general"):
 
 def get_progress(patient_id, module) -> int:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT step FROM module_progress WHERE patient_id=? AND module=?", (patient_id, module))
+    c.execute("SELECT step FROM module_progress WHERE patient_id=%s AND module=%s", (patient_id, module))
     row = c.fetchone()
     if row is not None:
         conn.close()
         return row["step"]
-    c.execute("INSERT INTO module_progress(patient_id,module,step) VALUES(?,?,0)", (patient_id, module))
+    c.execute("INSERT INTO module_progress(patient_id,module,step) VALUES(%s,%s,0)", (patient_id, module))
     conn.commit(); conn.close()
     return 0
 
 def set_progress(patient_id, module, step):
     conn = get_conn(); c = conn.cursor()
-    c.execute("""INSERT INTO module_progress(patient_id,module,step) VALUES(?,?,?)
+    c.execute("""INSERT INTO module_progress(patient_id,module,step) VALUES(%s,%s,%s)
                  ON CONFLICT(patient_id,module) DO UPDATE SET step=excluded.step""",
               (patient_id, module, step))
     conn.commit(); conn.close()
@@ -972,43 +1099,62 @@ _ALLOWED_APPOINTMENT_FIELDS = {"visit_type","preferred_datetime","special_needs"
 def save_consent_field(patient_id, field, value):
     if field not in _ALLOWED_CONSENT_FIELDS: raise ValueError(f"Bad consent field {field}")
     conn = get_conn(); c = conn.cursor()
-    c.execute("INSERT OR IGNORE INTO consent(patient_id) VALUES(?)", (patient_id,))
-    c.execute(f"UPDATE consent SET {field}=?, signed_at=CURRENT_TIMESTAMP WHERE patient_id=?",
+    c.execute("INSERT INTO consent(patient_id) VALUES(%s) ON CONFLICT(patient_id) DO NOTHING", (patient_id,))
+    c.execute(f"UPDATE consent SET {field}=%s, signed_at=CURRENT_TIMESTAMP WHERE patient_id=%s",
               (1 if value else 0, patient_id))
     conn.commit(); conn.close()
 
 def save_history_field(patient_id, field, value):
     if field not in _ALLOWED_HISTORY_FIELDS: raise ValueError(f"Bad history field {field}")
     conn = get_conn(); c = conn.cursor()
-    c.execute("INSERT OR IGNORE INTO clinical_history(patient_id) VALUES(?)", (patient_id,))
-    c.execute(f"UPDATE clinical_history SET {field}=? WHERE patient_id=?", (value, patient_id))
+    c.execute("INSERT INTO clinical_history(patient_id) VALUES(%s) ON CONFLICT(patient_id) DO NOTHING", (patient_id,))
+    c.execute(f"UPDATE clinical_history SET {field}=%s WHERE patient_id=%s", (value, patient_id))
     conn.commit(); conn.close()
 
 def save_symptom_field(patient_id, field, value):
     if field not in _ALLOWED_SYMPTOM_FIELDS: raise ValueError(f"Bad symptom field {field}")
     conn = get_conn(); c = conn.cursor()
-    c.execute("INSERT OR IGNORE INTO symptoms(patient_id) VALUES(?)", (patient_id,))
-    c.execute(f"UPDATE symptoms SET {field}=? WHERE patient_id=?", (value, patient_id))
+    c.execute("INSERT INTO symptoms(patient_id) VALUES(%s) ON CONFLICT(patient_id) DO NOTHING", (patient_id,))
+    c.execute(f"UPDATE symptoms SET {field}=%s WHERE patient_id=%s", (value, patient_id))
     conn.commit(); conn.close()
 
 def save_appointment_field(patient_id, field, value):
     if field not in _ALLOWED_APPOINTMENT_FIELDS: raise ValueError(f"Bad appointment field {field}")
     conn = get_conn(); c = conn.cursor()
-    c.execute("INSERT OR IGNORE INTO appointments(patient_id) VALUES(?)", (patient_id,))
-    c.execute(f"UPDATE appointments SET {field}=? WHERE patient_id=?", (value, patient_id))
+    c.execute("INSERT INTO appointments(patient_id) VALUES(%s) ON CONFLICT(patient_id) DO NOTHING", (patient_id,))
+    c.execute(f"UPDATE appointments SET {field}=%s WHERE patient_id=%s", (value, patient_id))
     conn.commit(); conn.close()
 # ── Basic patient auth (username + phone-or-email + password) ────────────────
 
 def create_user(username: str, contact: str, contact_type: str, password_hash: str) -> int:
     conn = get_conn(); c = conn.cursor()
-    c.execute("""INSERT INTO users(username, contact, contact_type, password_hash)
-                 VALUES(?,?,?,?)""", (username, contact, contact_type, password_hash))
-    conn.commit(); uid = c.lastrowid; conn.close()
+    uid = _insert_id(
+        c,
+        """INSERT INTO users(username, contact, contact_type, password_hash)
+           VALUES(%s,%s,%s,%s)""",
+        (username, contact, contact_type, password_hash),
+    )
+    conn.commit(); conn.close()
     return uid
 
 def get_user_by_username_or_contact(identifier: str) -> Optional[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM users WHERE username=? OR contact=?", (identifier, identifier))
+    c.execute(
+    "SELECT * FROM users WHERE lower(username)=lower(%s) OR lower(contact)=lower(%s)",
+    (identifier, identifier)
+)
+    row = c.fetchone(); conn.close()
+    return dict(row) if row else None
+
+def get_user_by_contact(contact: str) -> Optional[Dict]:
+    conn = get_conn(); c = conn.cursor()
+    c.execute("SELECT * FROM users WHERE lower(contact)=lower(%s)", (contact,))
+    row = c.fetchone(); conn.close()
+    return dict(row) if row else None
+
+def get_user_by_id(user_id: int) -> Optional[Dict]:
+    conn = get_conn(); c = conn.cursor()
+    c.execute("SELECT * FROM users WHERE id=%s", (user_id,))
     row = c.fetchone(); conn.close()
     return dict(row) if row else None
 
@@ -1016,14 +1162,182 @@ def get_user_by_token(token: str) -> Optional[Dict]:
     if not token:
         return None
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM users WHERE token=?", (token,))
+    c.execute("SELECT * FROM users WHERE token=%s", (token,))
     row = c.fetchone(); conn.close()
     return dict(row) if row else None
 
 def set_user_token(user_id: int, token: str):
     conn = get_conn(); c = conn.cursor()
-    c.execute("UPDATE users SET token=? WHERE id=?", (token, user_id))
+    c.execute("UPDATE users SET token=%s WHERE id=%s", (token, user_id))
     conn.commit(); conn.close()
+
+def update_user_password_hash(user_id: int, password_hash: str):
+    conn = get_conn(); c = conn.cursor()
+    c.execute("UPDATE users SET password_hash=%s WHERE id=%s", (password_hash, user_id))
+    conn.commit(); conn.close()
+
+def get_staff_account(role: str) -> Optional[Dict]:
+    conn = get_conn(); c = conn.cursor()
+    c.execute("SELECT * FROM staff_accounts WHERE role=%s", (role,))
+    row = c.fetchone(); conn.close()
+    return dict(row) if row else None
+
+def get_staff_account_by_recovery_email(role: str, email: str) -> Optional[Dict]:
+    conn = get_conn(); c = conn.cursor()
+    c.execute(
+        "SELECT * FROM staff_accounts WHERE role=%s AND lower(recovery_email)=lower(%s)",
+        (role, email.strip()),
+    )
+    row = c.fetchone(); conn.close()
+    return dict(row) if row else None
+
+def create_auth_session(
+    token_hash: str, account_type: str, account_id: str, expires_at: datetime,
+):
+    conn = get_conn(); c = conn.cursor()
+    c.execute("DELETE FROM auth_sessions WHERE expires_at <= %s", (datetime.now(timezone.utc).replace(tzinfo=None),))
+    c.execute(
+        """INSERT INTO auth_sessions(token_hash, account_type, account_id, expires_at)
+           VALUES(%s,%s,%s,%s)""",
+        (token_hash, account_type, account_id, expires_at),
+    )
+    conn.commit(); conn.close()
+
+def get_auth_session(token_hash: str, account_type: Optional[str] = None) -> Optional[Dict]:
+    conn = get_conn(); c = conn.cursor()
+    if account_type:
+        c.execute(
+            """SELECT * FROM auth_sessions
+               WHERE token_hash=%s AND account_type=%s AND expires_at > %s""",
+            (token_hash, account_type, datetime.now(timezone.utc).replace(tzinfo=None)),
+        )
+    else:
+        c.execute(
+            "SELECT * FROM auth_sessions WHERE token_hash=%s AND expires_at > %s",
+            (token_hash, datetime.now(timezone.utc).replace(tzinfo=None)),
+        )
+    row = c.fetchone(); conn.close()
+    return dict(row) if row else None
+
+def revoke_auth_session(token_hash: str):
+    conn = get_conn(); c = conn.cursor()
+    c.execute("DELETE FROM auth_sessions WHERE token_hash=%s", (token_hash,))
+    conn.commit(); conn.close()
+
+def revoke_account_sessions(account_type: str, account_id: str):
+    conn = get_conn(); c = conn.cursor()
+    c.execute(
+        "DELETE FROM auth_sessions WHERE account_type=%s AND account_id=%s",
+        (account_type, account_id),
+    )
+    conn.commit(); conn.close()
+
+def seed_staff_account(role: str, username: str, password_hash: str, recovery_email: str):
+    if role not in {"admin", "pharmacy"}:
+        raise ValueError("Unsupported staff role.")
+    conn = get_conn(); c = conn.cursor()
+    c.execute(
+        """INSERT INTO staff_accounts(role, username, password_hash, recovery_email)
+           VALUES(%s,%s,%s,%s)
+           ON CONFLICT(role) DO UPDATE SET
+             username=excluded.username,
+             recovery_email=CASE WHEN excluded.recovery_email <> ''
+                                 THEN excluded.recovery_email
+                                 ELSE staff_accounts.recovery_email END""",
+        (role, username, password_hash, recovery_email.strip()),
+    )
+    conn.commit(); conn.close()
+
+def count_recent_password_resets(request_key: str, request_ip: str, since: datetime) -> Dict:
+    conn = get_conn(); c = conn.cursor()
+    c.execute(
+        """SELECT COUNT(*) AS total FROM password_reset_tokens
+           WHERE request_key=%s AND created_at >= %s""",
+        (request_key, since),
+    )
+    account_total = c.fetchone()["total"]
+    c.execute(
+        """SELECT COUNT(*) AS total FROM password_reset_tokens
+           WHERE request_ip=%s AND created_at >= %s""",
+        (request_ip, since),
+    )
+    ip_total = c.fetchone()["total"]
+    conn.close()
+    return {"account": int(account_total), "ip": int(ip_total)}
+
+def create_password_reset_token(
+    token_hash: str, account_type: str, account_id: str, request_key: str,
+    request_ip: str, expires_at: datetime,
+):
+    conn = get_conn(); c = conn.cursor()
+    c.execute("DELETE FROM password_reset_tokens WHERE expires_at < %s OR used_at IS NOT NULL",
+              (datetime.now(timezone.utc).replace(tzinfo=None),))
+    c.execute(
+        """DELETE FROM password_reset_tokens
+           WHERE account_type=%s AND account_id=%s AND used_at IS NULL""",
+        (account_type, account_id),
+    )
+    c.execute(
+        """INSERT INTO password_reset_tokens
+           (token_hash, account_type, account_id, request_key, request_ip, expires_at)
+           VALUES(%s,%s,%s,%s,%s,%s)""",
+        (token_hash, account_type, account_id, request_key, request_ip, expires_at),
+    )
+    conn.commit(); conn.close()
+
+def discard_password_reset_token(token_hash: str):
+    conn = get_conn(); c = conn.cursor()
+    c.execute("DELETE FROM password_reset_tokens WHERE token_hash=%s", (token_hash,))
+    conn.commit(); conn.close()
+
+def consume_password_reset_token(
+    token_hash: str, password_hash: str, now: datetime,
+) -> Optional[Dict]:
+    conn = get_conn(); c = conn.cursor()
+    c.execute(
+        """SELECT account_type, account_id FROM password_reset_tokens
+           WHERE token_hash=%s AND used_at IS NULL AND expires_at > %s""",
+        (token_hash, now),
+    )
+    row = c.fetchone()
+    if not row:
+        conn.close()
+        return None
+    account_type = row["account_type"]
+    account_id = row["account_id"]
+    c.execute(
+        """UPDATE password_reset_tokens SET used_at=CURRENT_TIMESTAMP
+           WHERE token_hash=%s AND used_at IS NULL AND expires_at > %s""",
+        (token_hash, now),
+    )
+    if c.rowcount != 1:
+        conn.rollback(); conn.close()
+        return None
+    if account_type == "patient":
+        c.execute(
+            "DELETE FROM auth_sessions WHERE account_type='patient' AND account_id=%s",
+            (account_id,),
+        )
+        c.execute("UPDATE users SET password_hash=%s, token=NULL WHERE id=%s",
+                  (password_hash, int(account_id)))
+    elif account_type in {"admin", "pharmacy"}:
+        c.execute(
+            "DELETE FROM auth_sessions WHERE account_type=%s AND account_id=%s",
+            (account_type, account_id),
+        )
+        c.execute(
+            """UPDATE staff_accounts SET password_hash=%s, updated_at=CURRENT_TIMESTAMP
+               WHERE role=%s""",
+            (password_hash, account_id),
+        )
+    else:
+        conn.rollback(); conn.close()
+        return None
+    if c.rowcount != 1:
+        conn.rollback(); conn.close()
+        return None
+    conn.commit(); conn.close()
+    return {"account_type": account_type, "account_id": account_id}
 
 # ── Firebase-backed auth (Google Sign-In / Phone OTP) ─────────────────────────
 # Firebase only ever proves identity (a verified phone number or Google
@@ -1033,9 +1347,20 @@ def set_user_token(user_id: int, token: str):
 
 def get_user_by_firebase_uid(firebase_uid: str) -> Optional[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM users WHERE firebase_uid=?", (firebase_uid,))
+    c.execute("SELECT * FROM users WHERE firebase_uid=%s", (firebase_uid,))
     row = c.fetchone(); conn.close()
     return dict(row) if row else None
+
+def set_user_firebase_uid(user_id: int, firebase_uid: str) -> bool:
+    conn = get_conn(); c = conn.cursor()
+    c.execute(
+        """UPDATE users SET firebase_uid=%s
+           WHERE id=%s AND (firebase_uid IS NULL OR firebase_uid=%s)""",
+        (firebase_uid, user_id, firebase_uid),
+    )
+    updated = c.rowcount == 1
+    conn.commit(); conn.close()
+    return updated
 
 def create_firebase_user(firebase_uid: str, contact: str, contact_type: str,
                          username: Optional[str] = None) -> int:
@@ -1051,16 +1376,19 @@ def create_firebase_user(firebase_uid: str, contact: str, contact_type: str,
     base_username = username
     n = 1
     while True:
-        c.execute("SELECT 1 FROM users WHERE username=?", (username,))
+        c.execute("SELECT 1 FROM users WHERE username=%s", (username,))
         if not c.fetchone():
             break
         n += 1
         username = f"{base_username}{n}"
-    c.execute("""INSERT INTO users(username, contact, contact_type, password_hash,
-                                    firebase_uid, auth_provider)
-                 VALUES(?,?,?,?,?,?)""",
-              (username, contact, contact_type, "", firebase_uid, contact_type))
-    conn.commit(); uid = c.lastrowid; conn.close()
+    uid = _insert_id(
+        c,
+        """INSERT INTO users(username, contact, contact_type, password_hash,
+                             firebase_uid, auth_provider)
+           VALUES(%s,%s,%s,%s,%s,%s)""",
+        (username, contact, contact_type, "", firebase_uid, contact_type),
+    )
+    conn.commit(); conn.close()
     return uid
 
 # ── Doctor exam findings (Strabismus Evaluation Sheet) ────────────────────────
@@ -1072,14 +1400,14 @@ def save_exam_finding(patient_id: int, field_name: str, right_value: str = "",
     values from a new mention don't erase a previously captured value for
     the other eye."""
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT right_value, left_value FROM exam_findings WHERE patient_id=? AND field_name=?",
+    c.execute("SELECT right_value, left_value FROM exam_findings WHERE patient_id=%s AND field_name=%s",
               (patient_id, field_name))
     existing = c.fetchone()
     if existing:
         right_value = right_value or existing["right_value"]
         left_value = left_value or existing["left_value"]
     c.execute("""INSERT INTO exam_findings(patient_id, field_name, right_value, left_value, source, updated_at)
-                 VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)
+                 VALUES(%s,%s,%s,%s,%s,CURRENT_TIMESTAMP)
                  ON CONFLICT(patient_id, field_name)
                  DO UPDATE SET right_value=excluded.right_value,
                                left_value=excluded.left_value,
@@ -1090,7 +1418,7 @@ def save_exam_finding(patient_id: int, field_name: str, right_value: str = "",
 
 def get_exam_findings(patient_id: int) -> List[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM exam_findings WHERE patient_id=? ORDER BY updated_at DESC", (patient_id,))
+    c.execute("SELECT * FROM exam_findings WHERE patient_id=%s ORDER BY updated_at DESC", (patient_id,))
     rows = c.fetchall(); conn.close()
     return [dict(r) for r in rows]
 
@@ -1104,7 +1432,7 @@ def save_gaze_photo(patient_id: int, position: str, filename: str, confidence: s
     re-uploading."""
     conn = get_conn(); c = conn.cursor()
     c.execute("""INSERT INTO gaze_photos(patient_id, position, filename, confidence, crop_y, uploaded_at)
-                 VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)
+                 VALUES(%s,%s,%s,%s,%s,CURRENT_TIMESTAMP)
                  ON CONFLICT(patient_id, position)
                  DO UPDATE SET filename=excluded.filename,
                                confidence=excluded.confidence,
@@ -1115,19 +1443,19 @@ def save_gaze_photo(patient_id: int, position: str, filename: str, confidence: s
 
 def set_gaze_photo_crop(patient_id: int, position: str, crop_y: float):
     conn = get_conn(); c = conn.cursor()
-    c.execute("UPDATE gaze_photos SET crop_y=? WHERE patient_id=? AND position=?",
+    c.execute("UPDATE gaze_photos SET crop_y=%s WHERE patient_id=%s AND position=%s",
               (crop_y, patient_id, position))
     conn.commit(); conn.close()
 
 def get_gaze_photos(patient_id: int) -> List[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM gaze_photos WHERE patient_id=?", (patient_id,))
+    c.execute("SELECT * FROM gaze_photos WHERE patient_id=%s", (patient_id,))
     rows = c.fetchall(); conn.close()
     return [dict(r) for r in rows]
 
 def delete_gaze_photo(patient_id: int, position: str):
     conn = get_conn(); c = conn.cursor()
-    c.execute("DELETE FROM gaze_photos WHERE patient_id=? AND position=?", (patient_id, position))
+    c.execute("DELETE FROM gaze_photos WHERE patient_id=%s AND position=%s", (patient_id, position))
     conn.commit(); conn.close()
 
 # ── A08: Reminders ──────────────────────────────────────────────────────────
@@ -1135,7 +1463,7 @@ def delete_gaze_photo(patient_id: int, position: str):
 def create_reminders_for_appointment(patient_id: int, appointment_id: int, appointment_dt) -> None:
     """Creates the 48h/24h/2h pre-visit slots + 1 post-visit follow-up slot
     for a freshly booked/confirmed appointment. appointment_dt is a
-    datetime. Safe to call again (INSERT OR IGNORE) if booking is edited."""
+    datetime. Safe to call again (ON CONFLICT DO NOTHING) if booking is edited."""
     from datetime import timedelta
     conn = get_conn(); c = conn.cursor()
     slots = [
@@ -1145,8 +1473,11 @@ def create_reminders_for_appointment(patient_id: int, appointment_id: int, appoi
         ("followup", appointment_dt + timedelta(hours=3)),
     ]
     for kind, due_at in slots:
-        c.execute("""INSERT OR IGNORE INTO reminders(patient_id, appointment_id, kind, due_at)
-                     VALUES(?,?,?,?)""", (patient_id, appointment_id, kind, due_at.isoformat()))
+        due_at_expr = "CAST(%s AS TIMESTAMP)" if is_postgres() else "%s"
+        c.execute(f"""INSERT INTO reminders(patient_id, appointment_id, kind, due_at)
+                      VALUES(%s,%s,%s,{due_at_expr})
+                      ON CONFLICT(appointment_id, kind) DO NOTHING""",
+                  (patient_id, appointment_id, kind, due_at.isoformat()))
     conn.commit(); conn.close()
 
 def get_patient_contact(patient_id: int) -> Optional[Dict]:
@@ -1156,7 +1487,7 @@ def get_patient_contact(patient_id: int) -> Optional[Dict]:
     conn = get_conn(); c = conn.cursor()
     c.execute("""SELECT u.contact, u.contact_type FROM users u
                  JOIN patients p ON p.user_id = u.id
-                 WHERE p.id=?""", (patient_id,))
+                 WHERE p.id=%s""", (patient_id,))
     row = c.fetchone(); conn.close()
     return dict(row) if row else None
 
@@ -1165,31 +1496,32 @@ def get_due_reminders(now_iso: str) -> List[Dict]:
     scheduled job (cron / Render cron job / GitHub Action) hitting
     POST /api/reminders/run, or trigger manually from the admin panel."""
     conn = get_conn(); c = conn.cursor()
-    c.execute("""SELECT r.*, p.child_name, p.phone, p.language, a.preferred_datetime, a.visit_type
-                 FROM reminders r
-                 JOIN patients p ON p.id = r.patient_id
-                 JOIN appointments a ON a.id = r.appointment_id
-                 WHERE r.status='pending' AND r.due_at <= ?
-                 ORDER BY r.due_at ASC""", (now_iso,))
+    now_expr = "CAST(%s AS TIMESTAMP)" if is_postgres() else "%s"
+    c.execute(f"""SELECT r.*, p.child_name, p.phone, p.language, a.preferred_datetime, a.visit_type
+                  FROM reminders r
+                  JOIN patients p ON p.id = r.patient_id
+                  JOIN appointments a ON a.id = r.appointment_id
+                  WHERE r.status='pending' AND r.due_at <= {now_expr}
+                  ORDER BY r.due_at ASC""", (now_iso,))
     rows = c.fetchall(); conn.close()
     return [dict(r) for r in rows]
 
 def mark_reminder_sent(reminder_id: int, status: str = "sent") -> None:
     conn = get_conn(); c = conn.cursor()
-    c.execute("UPDATE reminders SET status=?, sent_at=CURRENT_TIMESTAMP WHERE id=?", (status, reminder_id))
+    c.execute("UPDATE reminders SET status=%s, sent_at=CURRENT_TIMESTAMP WHERE id=%s", (status, reminder_id))
     conn.commit(); conn.close()
 
 def cancel_reminders_for_appointment(appointment_id: int) -> None:
     """Called when a patient reschedules/cancels — stops stale reminders
     from firing for the old time slot."""
     conn = get_conn(); c = conn.cursor()
-    c.execute("UPDATE reminders SET status='cancelled' WHERE appointment_id=? AND status='pending'",
+    c.execute("UPDATE reminders SET status='cancelled' WHERE appointment_id=%s AND status='pending'",
               (appointment_id,))
     conn.commit(); conn.close()
 
 def list_reminders_for_patient(patient_id: int) -> List[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM reminders WHERE patient_id=? ORDER BY due_at ASC", (patient_id,))
+    c.execute("SELECT * FROM reminders WHERE patient_id=%s ORDER BY due_at ASC", (patient_id,))
     rows = c.fetchall(); conn.close()
     return [dict(r) for r in rows]
 
@@ -1198,15 +1530,19 @@ def list_reminders_for_patient(patient_id: int) -> List[Dict]:
 def create_escalation(tier: str, source_agent: str, reason: str, patient_id: Optional[int] = None,
                       context: Optional[str] = None) -> int:
     conn = get_conn(); c = conn.cursor()
-    c.execute("""INSERT INTO escalations(patient_id, tier, source_agent, reason, context)
-                 VALUES(?,?,?,?,?)""", (patient_id, tier, source_agent, reason, context))
-    conn.commit(); eid = c.lastrowid; conn.close()
+    eid = _insert_id(
+        c,
+        """INSERT INTO escalations(patient_id, tier, source_agent, reason, context)
+           VALUES(%s,%s,%s,%s,%s)""",
+        (patient_id, tier, source_agent, reason, context),
+    )
+    conn.commit(); conn.close()
     return eid
 
 def list_escalations(status: Optional[str] = None) -> List[Dict]:
     conn = get_conn(); c = conn.cursor()
     if status:
-        c.execute("SELECT * FROM escalations WHERE status=? ORDER BY created_at DESC", (status,))
+        c.execute("SELECT * FROM escalations WHERE status=%s ORDER BY created_at DESC", (status,))
     else:
         c.execute("SELECT * FROM escalations ORDER BY created_at DESC")
     rows = c.fetchall(); conn.close()
@@ -1215,9 +1551,9 @@ def list_escalations(status: Optional[str] = None) -> List[Dict]:
 def update_escalation_status(escalation_id: int, status: str) -> None:
     conn = get_conn(); c = conn.cursor()
     if status == "resolved":
-        c.execute("UPDATE escalations SET status=?, resolved_at=CURRENT_TIMESTAMP WHERE id=?", (status, escalation_id))
+        c.execute("UPDATE escalations SET status=%s, resolved_at=CURRENT_TIMESTAMP WHERE id=%s", (status, escalation_id))
     else:
-        c.execute("UPDATE escalations SET status=? WHERE id=?", (status, escalation_id))
+        c.execute("UPDATE escalations SET status=%s WHERE id=%s", (status, escalation_id))
     conn.commit(); conn.close()
 
 # ── A13: Clinical Assistant Agent — doctor tasks ────────────────────────────
@@ -1225,22 +1561,26 @@ def update_escalation_status(escalation_id: int, status: str) -> None:
 def create_doctor_task(title: str, patient_id: Optional[int] = None, detail: str = "",
                        due_date: Optional[str] = None) -> int:
     conn = get_conn(); c = conn.cursor()
-    c.execute("""INSERT INTO doctor_tasks(patient_id, title, detail, due_date)
-                 VALUES(?,?,?,?)""", (patient_id, title, detail, due_date))
-    conn.commit(); tid = c.lastrowid; conn.close()
+    tid = _insert_id(
+        c,
+        """INSERT INTO doctor_tasks(patient_id, title, detail, due_date)
+           VALUES(%s,%s,%s,%s)""",
+        (patient_id, title, detail, due_date),
+    )
+    conn.commit(); conn.close()
     return tid
 
 def list_doctor_tasks(status: str = "open") -> List[Dict]:
     conn = get_conn(); c = conn.cursor()
     c.execute("""SELECT t.*, p.child_name FROM doctor_tasks t
                  LEFT JOIN patients p ON p.id = t.patient_id
-                 WHERE t.status=? ORDER BY COALESCE(t.due_date,'9999-99-99') ASC""", (status,))
+                 WHERE t.status=%s ORDER BY COALESCE(t.due_date,'9999-99-99') ASC""", (status,))
     rows = c.fetchall(); conn.close()
     return [dict(r) for r in rows]
 
 def complete_doctor_task(task_id: int) -> None:
     conn = get_conn(); c = conn.cursor()
-    c.execute("UPDATE doctor_tasks SET status='done' WHERE id=?", (task_id,))
+    c.execute("UPDATE doctor_tasks SET status='done' WHERE id=%s", (task_id,))
     conn.commit(); conn.close()
 
 # ── A10: Clinical Insights Agent — audit log ────────────────────────────────
@@ -1248,12 +1588,12 @@ def complete_doctor_task(task_id: int) -> None:
 def log_clinical_insight(patient_id: int, query: str, response: str) -> None:
     conn = get_conn(); c = conn.cursor()
     c.execute("""INSERT INTO clinical_insights_log(patient_id, query, response)
-                 VALUES(?,?,?)""", (patient_id, query, response))
+                 VALUES(%s,%s,%s)""", (patient_id, query, response))
     conn.commit(); conn.close()
 
 def get_clinical_insights_log(patient_id: int) -> List[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM clinical_insights_log WHERE patient_id=? ORDER BY created_at DESC", (patient_id,))
+    c.execute("SELECT * FROM clinical_insights_log WHERE patient_id=%s ORDER BY created_at DESC", (patient_id,))
     rows = c.fetchall(); conn.close()
     return [dict(r) for r in rows]
 
@@ -1263,25 +1603,25 @@ def create_family_share(patient_id: int, label: str = "") -> str:
     import secrets
     token = secrets.token_urlsafe(16)
     conn = get_conn(); c = conn.cursor()
-    c.execute("INSERT INTO family_shares(patient_id, token, label) VALUES(?,?,?)",
+    c.execute("INSERT INTO family_shares(patient_id, token, label) VALUES(%s,%s,%s)",
               (patient_id, token, label))
     conn.commit(); conn.close()
     return token
 
 def get_family_share(token: str) -> Optional[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM family_shares WHERE token=? AND revoked=0", (token,))
+    c.execute("SELECT * FROM family_shares WHERE token=%s AND revoked=0", (token,))
     row = c.fetchone(); conn.close()
     return dict(row) if row else None
 
 def revoke_family_share(token: str) -> None:
     conn = get_conn(); c = conn.cursor()
-    c.execute("UPDATE family_shares SET revoked=1 WHERE token=?", (token,))
+    c.execute("UPDATE family_shares SET revoked=1 WHERE token=%s", (token,))
     conn.commit(); conn.close()
 
 def list_family_shares(patient_id: int) -> List[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM family_shares WHERE patient_id=? ORDER BY created_at DESC", (patient_id,))
+    c.execute("SELECT * FROM family_shares WHERE patient_id=%s ORDER BY created_at DESC", (patient_id,))
     rows = c.fetchall(); conn.close()
     return [dict(r) for r in rows]
 
@@ -1296,23 +1636,23 @@ def get_unified_patient_context(patient_id: int, requesting_agent: str = "unknow
     if not patient:
         return None
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM clinical_history WHERE patient_id=?", (patient_id,))
+    c.execute("SELECT * FROM clinical_history WHERE patient_id=%s", (patient_id,))
     history = c.fetchone()
-    c.execute("SELECT * FROM symptoms WHERE patient_id=?", (patient_id,))
+    c.execute("SELECT * FROM symptoms WHERE patient_id=%s", (patient_id,))
     symptoms = c.fetchone()
-    c.execute("SELECT * FROM appointments WHERE patient_id=?", (patient_id,))
+    c.execute("SELECT * FROM appointments WHERE patient_id=%s", (patient_id,))
     appointment = c.fetchone()
-    c.execute("SELECT * FROM consent WHERE patient_id=?", (patient_id,))
+    c.execute("SELECT * FROM consent WHERE patient_id=%s", (patient_id,))
     consent = c.fetchone()
-    c.execute("SELECT * FROM escalations WHERE patient_id=? ORDER BY created_at DESC LIMIT 10", (patient_id,))
+    c.execute("SELECT * FROM escalations WHERE patient_id=%s ORDER BY created_at DESC LIMIT 10", (patient_id,))
     escalations = [dict(r) for r in c.fetchall()]
-    c.execute("SELECT * FROM medications WHERE patient_id=? AND active=1", (patient_id,))
+    c.execute("SELECT * FROM medications WHERE patient_id=%s AND active=1", (patient_id,))
     medications = [dict(r) for r in c.fetchall()]
-    c.execute("SELECT * FROM referrals WHERE patient_id=? ORDER BY created_at DESC", (patient_id,))
+    c.execute("SELECT * FROM referrals WHERE patient_id=%s ORDER BY created_at DESC", (patient_id,))
     referrals = [dict(r) for r in c.fetchall()]
-    c.execute("SELECT * FROM care_gaps WHERE patient_id=? AND status='open'", (patient_id,))
+    c.execute("SELECT * FROM care_gaps WHERE patient_id=%s AND status='open'", (patient_id,))
     care_gaps = [dict(r) for r in c.fetchall()]
-    c.execute("SELECT * FROM clinical_insights_log WHERE patient_id=? ORDER BY created_at DESC LIMIT 5", (patient_id,))
+    c.execute("SELECT * FROM clinical_insights_log WHERE patient_id=%s ORDER BY created_at DESC LIMIT 5", (patient_id,))
     recent_insights = [dict(r) for r in c.fetchall()]
     conn.commit(); conn.close()
     log_context_access(patient_id, requesting_agent, "read")
@@ -1335,13 +1675,13 @@ def log_context_access(patient_id: int, agent_id: str, action: str) -> None:
     context gets one row here. Patients/guardians can request this log
     under DPDP Act / Privacy Act right-of-access."""
     conn = get_conn(); c = conn.cursor()
-    c.execute("INSERT INTO context_audit_log(patient_id, agent_id, action) VALUES(?,?,?)",
+    c.execute("INSERT INTO context_audit_log(patient_id, agent_id, action) VALUES(%s,%s,%s)",
               (patient_id, agent_id, action))
     conn.commit(); conn.close()
 
 def get_context_audit_log(patient_id: int) -> List[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM context_audit_log WHERE patient_id=? ORDER BY created_at DESC", (patient_id,))
+    c.execute("SELECT * FROM context_audit_log WHERE patient_id=%s ORDER BY created_at DESC", (patient_id,))
     rows = c.fetchall(); conn.close()
     return [dict(r) for r in rows]
 
@@ -1351,24 +1691,27 @@ def log_orchestrator_event(event_type: str, agents_run: List[str], summary: str 
                             patient_id: Optional[int] = None) -> int:
     import json as _json
     conn = get_conn(); c = conn.cursor()
-    c.execute("INSERT INTO orchestrator_events(patient_id, event_type, agents_run, summary) VALUES(?,?,?,?)",
-              (patient_id, event_type, _json.dumps(agents_run), summary))
-    conn.commit(); eid = c.lastrowid; conn.close()
+    eid = _insert_id(
+        c,
+        "INSERT INTO orchestrator_events(patient_id, event_type, agents_run, summary) VALUES(%s,%s,%s,%s)",
+        (patient_id, event_type, _json.dumps(agents_run), summary),
+    )
+    conn.commit(); conn.close()
     return eid
 
 def get_orchestrator_events(patient_id: Optional[int] = None, limit: int = 50) -> List[Dict]:
     conn = get_conn(); c = conn.cursor()
     if patient_id:
-        c.execute("SELECT * FROM orchestrator_events WHERE patient_id=? ORDER BY created_at DESC LIMIT ?",
+        c.execute("SELECT * FROM orchestrator_events WHERE patient_id=%s ORDER BY created_at DESC LIMIT %s",
                   (patient_id, limit))
     else:
-        c.execute("SELECT * FROM orchestrator_events ORDER BY created_at DESC LIMIT ?", (limit,))
+        c.execute("SELECT * FROM orchestrator_events ORDER BY created_at DESC LIMIT %s", (limit,))
     rows = c.fetchall(); conn.close()
     return [dict(r) for r in rows]
 
 def log_agent_health(agent_id: str, status: str, latency_ms: int = 0, detail: str = "") -> None:
     conn = get_conn(); c = conn.cursor()
-    c.execute("INSERT INTO agent_health_log(agent_id, status, latency_ms, detail) VALUES(?,?,?,?)",
+    c.execute("INSERT INTO agent_health_log(agent_id, status, latency_ms, detail) VALUES(%s,%s,%s,%s)",
               (agent_id, status, latency_ms, detail))
     conn.commit(); conn.close()
 
@@ -1391,55 +1734,63 @@ def add_medication(patient_id: int, drug_name: str, dosage: str, frequency: str,
                     times_per_day: int, start_date: str, end_date: Optional[str] = None,
                     instructions: str = "") -> int:
     conn = get_conn(); c = conn.cursor()
-    c.execute("""INSERT INTO medications(patient_id, drug_name, dosage, frequency,
-                 times_per_day, start_date, end_date, instructions)
-                 VALUES(?,?,?,?,?,?,?,?)""",
-              (patient_id, drug_name, dosage, frequency, times_per_day, start_date, end_date, instructions))
-    conn.commit(); mid = c.lastrowid; conn.close()
+    mid = _insert_id(
+        c,
+        """INSERT INTO medications(patient_id, drug_name, dosage, frequency,
+                                   times_per_day, start_date, end_date, instructions)
+           VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",
+        (patient_id, drug_name, dosage, frequency, times_per_day, start_date, end_date, instructions),
+    )
+    conn.commit(); conn.close()
     return mid
 
 def get_medications(patient_id: int, active_only: bool = True) -> List[Dict]:
     conn = get_conn(); c = conn.cursor()
     if active_only:
-        c.execute("SELECT * FROM medications WHERE patient_id=? AND active=1 ORDER BY created_at DESC", (patient_id,))
+        c.execute("SELECT * FROM medications WHERE patient_id=%s AND active=1 ORDER BY created_at DESC", (patient_id,))
     else:
-        c.execute("SELECT * FROM medications WHERE patient_id=? ORDER BY created_at DESC", (patient_id,))
+        c.execute("SELECT * FROM medications WHERE patient_id=%s ORDER BY created_at DESC", (patient_id,))
     rows = c.fetchall(); conn.close()
     return [dict(r) for r in rows]
 
 def deactivate_medication(medication_id: int) -> None:
     conn = get_conn(); c = conn.cursor()
-    c.execute("UPDATE medications SET active=0 WHERE id=?", (medication_id,))
+    c.execute("UPDATE medications SET active=0 WHERE id=%s", (medication_id,))
     conn.commit(); conn.close()
 
 def queue_medication_reminder(medication_id: int, patient_id: int, due_at: str) -> int:
     conn = get_conn(); c = conn.cursor()
-    c.execute("INSERT INTO medication_reminders(medication_id, patient_id, due_at) VALUES(?,?,?)",
-              (medication_id, patient_id, due_at))
-    conn.commit(); rid = c.lastrowid; conn.close()
+    due_at_expr = "CAST(%s AS TIMESTAMP)" if is_postgres() else "%s"
+    rid = _insert_id(
+        c,
+        f"INSERT INTO medication_reminders(medication_id, patient_id, due_at) VALUES(%s,%s,{due_at_expr})",
+        (medication_id, patient_id, due_at),
+    )
+    conn.commit(); conn.close()
     return rid
 
 def get_due_medication_reminders(now_iso: str) -> List[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("""SELECT * FROM medication_reminders
-                 WHERE status='pending' AND due_at<=? ORDER BY due_at ASC""", (now_iso,))
+    now_expr = "CAST(%s AS TIMESTAMP)" if is_postgres() else "%s"
+    c.execute(f"""SELECT * FROM medication_reminders
+                  WHERE status='pending' AND due_at<={now_expr} ORDER BY due_at ASC""", (now_iso,))
     rows = c.fetchall(); conn.close()
     return [dict(r) for r in rows]
 
 def mark_medication_reminder_sent(reminder_id: int) -> None:
     conn = get_conn(); c = conn.cursor()
-    c.execute("UPDATE medication_reminders SET status='sent', sent_at=CURRENT_TIMESTAMP WHERE id=?", (reminder_id,))
+    c.execute("UPDATE medication_reminders SET status='sent', sent_at=CURRENT_TIMESTAMP WHERE id=%s", (reminder_id,))
     conn.commit(); conn.close()
 
 def confirm_medication_dose(reminder_id: int) -> None:
     conn = get_conn(); c = conn.cursor()
-    c.execute("UPDATE medication_reminders SET status='confirmed', confirmed=1 WHERE id=?", (reminder_id,))
+    c.execute("UPDATE medication_reminders SET status='confirmed', confirmed=1 WHERE id=%s", (reminder_id,))
     conn.commit(); conn.close()
 
 def get_missed_medication_reminders(patient_id: int) -> List[Dict]:
     conn = get_conn(); c = conn.cursor()
     c.execute("""SELECT * FROM medication_reminders
-                 WHERE patient_id=? AND status='sent' AND confirmed=0
+                 WHERE patient_id=%s AND status='sent' AND confirmed=0
                  ORDER BY due_at DESC""", (patient_id,))
     rows = c.fetchall(); conn.close()
     return [dict(r) for r in rows]
@@ -1448,15 +1799,19 @@ def get_missed_medication_reminders(patient_id: int) -> List[Dict]:
 
 def create_referral(patient_id: int, specialist_type: str, reason: str, draft_letter: str) -> int:
     conn = get_conn(); c = conn.cursor()
-    c.execute("""INSERT INTO referrals(patient_id, specialist_type, reason, draft_letter)
-                 VALUES(?,?,?,?)""", (patient_id, specialist_type, reason, draft_letter))
-    conn.commit(); rid = c.lastrowid; conn.close()
+    rid = _insert_id(
+        c,
+        """INSERT INTO referrals(patient_id, specialist_type, reason, draft_letter)
+           VALUES(%s,%s,%s,%s)""",
+        (patient_id, specialist_type, reason, draft_letter),
+    )
+    conn.commit(); conn.close()
     return rid
 
 def get_referrals(patient_id: Optional[int] = None) -> List[Dict]:
     conn = get_conn(); c = conn.cursor()
     if patient_id:
-        c.execute("SELECT * FROM referrals WHERE patient_id=? ORDER BY created_at DESC", (patient_id,))
+        c.execute("SELECT * FROM referrals WHERE patient_id=%s ORDER BY created_at DESC", (patient_id,))
     else:
         c.execute("SELECT * FROM referrals ORDER BY created_at DESC")
     rows = c.fetchall(); conn.close()
@@ -1465,13 +1820,13 @@ def get_referrals(patient_id: Optional[int] = None) -> List[Dict]:
 def update_referral(referral_id: int, draft_letter: Optional[str] = None, status: Optional[str] = None) -> None:
     conn = get_conn(); c = conn.cursor()
     if draft_letter is not None:
-        c.execute("UPDATE referrals SET draft_letter=? WHERE id=?", (draft_letter, referral_id))
+        c.execute("UPDATE referrals SET draft_letter=%s WHERE id=%s", (draft_letter, referral_id))
     if status is not None:
         approved_at = "CURRENT_TIMESTAMP" if status == "approved" else None
         if status == "approved":
-            c.execute("UPDATE referrals SET status=?, approved_at=CURRENT_TIMESTAMP WHERE id=?", (status, referral_id))
+            c.execute("UPDATE referrals SET status=%s, approved_at=CURRENT_TIMESTAMP WHERE id=%s", (status, referral_id))
         else:
-            c.execute("UPDATE referrals SET status=? WHERE id=?", (status, referral_id))
+            c.execute("UPDATE referrals SET status=%s WHERE id=%s", (status, referral_id))
     conn.commit(); conn.close()
 
 # -- A12: Care Gap Agent ------------------------------------------------------
@@ -1479,20 +1834,24 @@ def update_referral(referral_id: int, draft_letter: Optional[str] = None, status
 def create_care_gap(patient_id: int, gap_type: str, description: str, severity: str = "routine") -> int:
     conn = get_conn(); c = conn.cursor()
     # avoid duplicate open gaps of the same type for the same patient
-    c.execute("SELECT id FROM care_gaps WHERE patient_id=? AND gap_type=? AND status='open'", (patient_id, gap_type))
+    c.execute("SELECT id FROM care_gaps WHERE patient_id=%s AND gap_type=%s AND status='open'", (patient_id, gap_type))
     existing = c.fetchone()
     if existing:
         conn.close()
         return dict(existing)["id"]
-    c.execute("""INSERT INTO care_gaps(patient_id, gap_type, description, severity)
-                 VALUES(?,?,?,?)""", (patient_id, gap_type, description, severity))
-    conn.commit(); gid = c.lastrowid; conn.close()
+    gid = _insert_id(
+        c,
+        """INSERT INTO care_gaps(patient_id, gap_type, description, severity)
+           VALUES(%s,%s,%s,%s)""",
+        (patient_id, gap_type, description, severity),
+    )
+    conn.commit(); conn.close()
     return gid
 
 def get_open_care_gaps(patient_id: Optional[int] = None) -> List[Dict]:
     conn = get_conn(); c = conn.cursor()
     if patient_id:
-        c.execute("SELECT * FROM care_gaps WHERE patient_id=? AND status='open' ORDER BY detected_at DESC", (patient_id,))
+        c.execute("SELECT * FROM care_gaps WHERE patient_id=%s AND status='open' ORDER BY detected_at DESC", (patient_id,))
     else:
         c.execute("SELECT * FROM care_gaps WHERE status='open' ORDER BY severity DESC, detected_at DESC")
     rows = c.fetchall(); conn.close()
@@ -1500,47 +1859,55 @@ def get_open_care_gaps(patient_id: Optional[int] = None) -> List[Dict]:
 
 def resolve_care_gap(gap_id: int) -> None:
     conn = get_conn(); c = conn.cursor()
-    c.execute("UPDATE care_gaps SET status='resolved', resolved_at=CURRENT_TIMESTAMP WHERE id=?", (gap_id,))
+    c.execute("UPDATE care_gaps SET status='resolved', resolved_at=CURRENT_TIMESTAMP WHERE id=%s", (gap_id,))
     conn.commit(); conn.close()
 
 # -- A09: Clinical Scribe Agent (SOAP notes) ---------------------------------
 
 def save_soap_note(patient_id: int, subjective: str, objective: str, assessment: str, plan: str) -> int:
     conn = get_conn(); c = conn.cursor()
-    c.execute("""INSERT INTO soap_notes(patient_id, subjective, objective, assessment, plan)
-                 VALUES(?,?,?,?,?)""", (patient_id, subjective, objective, assessment, plan))
-    conn.commit(); nid = c.lastrowid; conn.close()
+    nid = _insert_id(
+        c,
+        """INSERT INTO soap_notes(patient_id, subjective, objective, assessment, plan)
+           VALUES(%s,%s,%s,%s,%s)""",
+        (patient_id, subjective, objective, assessment, plan),
+    )
+    conn.commit(); conn.close()
     return nid
 
 def get_soap_notes(patient_id: int) -> List[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM soap_notes WHERE patient_id=? ORDER BY created_at DESC", (patient_id,))
+    c.execute("SELECT * FROM soap_notes WHERE patient_id=%s ORDER BY created_at DESC", (patient_id,))
     rows = c.fetchall(); conn.close()
     return [dict(r) for r in rows]
 
 def approve_soap_note(note_id: int) -> None:
     conn = get_conn(); c = conn.cursor()
-    c.execute("UPDATE soap_notes SET approved=1, approved_at=CURRENT_TIMESTAMP WHERE id=?", (note_id,))
+    c.execute("UPDATE soap_notes SET approved=1, approved_at=CURRENT_TIMESTAMP WHERE id=%s", (note_id,))
     conn.commit(); conn.close()
 
 # -- A16: Clinical Coding Agent -----------------------------------------------
 
 def save_coding_suggestion(patient_id: int, diagnosis: str, icd10_code: str, snomed_code: str) -> int:
     conn = get_conn(); c = conn.cursor()
-    c.execute("""INSERT INTO coding_suggestions(patient_id, diagnosis, icd10_code, snomed_code)
-                 VALUES(?,?,?,?)""", (patient_id, diagnosis, icd10_code, snomed_code))
-    conn.commit(); cid = c.lastrowid; conn.close()
+    cid = _insert_id(
+        c,
+        """INSERT INTO coding_suggestions(patient_id, diagnosis, icd10_code, snomed_code)
+           VALUES(%s,%s,%s,%s)""",
+        (patient_id, diagnosis, icd10_code, snomed_code),
+    )
+    conn.commit(); conn.close()
     return cid
 
 def get_coding_suggestions(patient_id: int) -> List[Dict]:
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM coding_suggestions WHERE patient_id=? ORDER BY created_at DESC", (patient_id,))
+    c.execute("SELECT * FROM coding_suggestions WHERE patient_id=%s ORDER BY created_at DESC", (patient_id,))
     rows = c.fetchall(); conn.close()
     return [dict(r) for r in rows]
 
 def approve_coding_suggestion(suggestion_id: int) -> None:
     conn = get_conn(); c = conn.cursor()
-    c.execute("UPDATE coding_suggestions SET approved=1 WHERE id=?", (suggestion_id,))
+    c.execute("UPDATE coding_suggestions SET approved=1 WHERE id=%s", (suggestion_id,))
     conn.commit(); conn.close()
 
 def get_family_view(patient_id: int) -> Dict:
@@ -1550,9 +1917,9 @@ def get_family_view(patient_id: int) -> Dict:
     ('family members cannot view clinical consultation notes')."""
     patient = get_patient(patient_id) or {}
     conn = get_conn(); c = conn.cursor()
-    c.execute("SELECT * FROM appointments WHERE patient_id=?", (patient_id,))
+    c.execute("SELECT * FROM appointments WHERE patient_id=%s", (patient_id,))
     appt = c.fetchone()
-    c.execute("SELECT right_value, left_value FROM exam_findings WHERE patient_id=? AND field_name='Diagnosis'",
+    c.execute("SELECT right_value, left_value FROM exam_findings WHERE patient_id=%s AND field_name='Diagnosis'",
               (patient_id,))
     diag = c.fetchone()
     conn.close()
@@ -1561,3 +1928,63 @@ def get_family_view(patient_id: int) -> Dict:
         "appointment": dict(appt) if appt else None,
         "diagnosis_summary": dict(diag) if diag else None,
     }
+
+# ── Staff first-time setup helpers ───────────────────────────────────────────
+def staff_account_ready(role: str) -> Optional[Dict]:
+    """The staff account only if its owner completed first-time setup."""
+    acct = get_staff_account(role)
+    return acct if acct and acct.get("setup_done") else None
+
+def staff_username_taken(username: str, except_role: str = "") -> bool:
+    conn = get_conn(); c = conn.cursor()
+    c.execute("SELECT role FROM staff_accounts WHERE lower(username)=lower(%s) AND role<>%s",
+              (username.strip(), except_role))
+    row = c.fetchone(); conn.close()
+    return bool(row)
+
+def create_staff_account(role: str, username: str, password_hash: str, email: str) -> bool:
+    """Creates the account once. Returns False if it was already set up."""
+    if role not in {"admin", "pharmacy"}:
+        raise ValueError("Unsupported staff role.")
+    conn = get_conn(); c = conn.cursor()
+    c.execute(
+        """INSERT INTO staff_accounts(role, username, password_hash, recovery_email, setup_done)
+           VALUES(%s,%s,%s,%s,1)
+           ON CONFLICT(role) DO UPDATE SET
+             username=excluded.username, password_hash=excluded.password_hash,
+             recovery_email=excluded.recovery_email, setup_done=1,
+             updated_at=CURRENT_TIMESTAMP
+           WHERE staff_accounts.setup_done=0""",
+        (role, username.strip(), password_hash, email.strip().casefold()),
+    )
+    created = c.rowcount == 1
+    conn.commit(); conn.close()
+    return created
+
+def get_staff_otp(role: str) -> Optional[Dict]:
+    conn = get_conn(); c = conn.cursor()
+    c.execute("SELECT * FROM staff_otps WHERE role=%s", (role,))
+    row = c.fetchone(); conn.close()
+    return dict(row) if row else None
+
+def save_staff_otp(role: str, code_hash: str, expires_at, now, window_start, sent_in_window: int):
+    conn = get_conn(); c = conn.cursor()
+    c.execute(
+        """INSERT INTO staff_otps(role, code_hash, expires_at, attempts, last_sent_at, window_start, sent_in_window)
+           VALUES(%s,%s,%s,0,%s,%s,%s)
+           ON CONFLICT(role) DO UPDATE SET code_hash=excluded.code_hash,
+             expires_at=excluded.expires_at, attempts=0, last_sent_at=excluded.last_sent_at,
+             window_start=excluded.window_start, sent_in_window=excluded.sent_in_window""",
+        (role, code_hash, expires_at, now, window_start, sent_in_window),
+    )
+    conn.commit(); conn.close()
+
+def bump_staff_otp_attempts(role: str):
+    conn = get_conn(); c = conn.cursor()
+    c.execute("UPDATE staff_otps SET attempts=attempts+1 WHERE role=%s", (role,))
+    conn.commit(); conn.close()
+
+def expire_staff_otp(role: str):
+    conn = get_conn(); c = conn.cursor()
+    c.execute("UPDATE staff_otps SET expires_at=%s WHERE role=%s", (datetime(2000, 1, 1), role))
+    conn.commit(); conn.close()

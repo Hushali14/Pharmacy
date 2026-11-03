@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="theme-color" content="#087c99"/>
+  <title>Pharmacy Desk — NeuroVista</title>
+  <link rel="stylesheet" href="static/css/style.css?v=11"/>
+  <link rel="stylesheet" href="static/css/admin.css?v=11"/>
+  <link rel="stylesheet" href="static/css/pharmacy.css?v=4"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="admin-body">
+  <main id="pharmacy-login">
+    <div class="staff-login-layout">
+      <aside class="staff-login-visual" aria-label="NeuroVisualis AI clinician-led care">
+        <a class="staff-login-visual-brand" href="/" aria-label="NeuroVisualis AI home">
+          <img src="https://neurovistaai.netlify.app/assets/logo.png" alt="NeuroVisualis AI"/>
+        </a>
+        <div class="staff-login-visual-copy">
+          <p>NEUROVISUALIS AI · CLINICIAN-LED CARE</p>
+          <h2>Earlier insight.<br/>Connected care.</h2>
+          <span>Secure access for the people caring for every patient.</span>
+        </div>
+      </aside>
+      <section class="admin-login-card" aria-labelledby="pharmacy-login-title">
+        <img class="staff-login-card-brand" src="https://neurovistaai.netlify.app/assets/logo.png" alt="NeuroVisualis AI"/>
+        <p class="admin-kicker">CLINIC PHARMACY</p>
+        <h1 id="pharmacy-login-title">Sign in</h1>
+        <p class="admin-sub">Access your pharmacy desk and dispensing tools.</p>
+        <button id="staff-google-signin-btn" class="staff-google-signin-btn" data-staff-role="pharmacy" type="button" disabled>Continue with Google</button>
+        <p id="staff-firebase-status" class="admin-error" role="status"></p>
+        <p class="admin-auth-divider">or sign in with your staff account</p>
+        <label class="staff-login-label" for="pharmacy-username">Username</label>
+        <input type="text" id="pharmacy-username" placeholder="Enter your username" autocomplete="username"/>
+        <label class="staff-login-label" for="pharmacy-password">Password</label>
+        <input type="password" id="pharmacy-password" placeholder="Enter your password" autocomplete="current-password"/>
+        <button id="pharmacy-login-btn" type="button">Log in</button>
+        <p id="pharmacy-login-error" class="admin-error" role="alert"></p>
+        <button id="pharmacy-forgot-link" class="admin-login-reset-link" type="button">Forgot password?</button>
+        <form id="pharmacy-forgot-form" class="admin-login-reset-form" hidden>
+          <p>Enter the verified recovery email configured for the pharmacy account.</p>
+          <input type="email" id="pharmacy-forgot-email" placeholder="Recovery email" autocomplete="email" required/>
+          <button type="submit">Send reset link</button>
+          <button id="pharmacy-forgot-back" type="button" class="admin-login-reset-link">Back to login</button>
+          <p id="pharmacy-forgot-status" role="status"></p>
+        </form>
+        <a class="pharmacy-back-link" href="/">← Patient website</a>
+      </section>
+    </div>
+  </main>
+
+  <div id="pharmacy-dashboard" hidden>
+    <header class="admin-header pharmacy-header">
+      <div class="admin-header-title">
+        <span class="admin-logo-sm">NV<span>+</span></span>
+        <div><p class="admin-kicker">CLINIC PHARMACY</p><h2>Pharmacy <b>Desk</b></h2><p>Stock and prescription dispensing</p></div>
+      </div>
+      <div class="admin-header-actions">
+        <button id="pharmacy-logout-btn" class="admin-btn-ghost" type="button">Log out</button>
+      </div>
+    </header>
+
+    <nav class="pharmacy-nav" aria-label="Pharmacy tools">
+      <button class="pharmacy-nav-button active" data-pharmacy-view="counter" type="button">Dispense &amp; bill</button>
+      <button class="pharmacy-nav-button" data-pharmacy-view="catalog" type="button">Medicine catalogue <span id="pharmacy-catalog-count">—</span></button>
+      <button class="pharmacy-nav-button" data-pharmacy-view="inventory" type="button">Stock room &amp; alerts <span id="pharmacy-low-stock-count">—</span></button>
+    </nav>
+
+    <main class="admin-main pharmacy-main">
+      <section id="pharmacy-view-counter" class="pharmacy-view">
+        <div class="workspace-heading">
+          <div><p class="admin-kicker">PRESCRIPTION COUNTER</p><h1>Dispense &amp; create bill</h1><p>Search the patient, match the paper prescription, select stocked medicines, and make a dated bill.</p></div>
+          <button id="pharmacy-open-inventory" class="admin-btn-ghost" type="button">View stock alerts</button>
+        </div>
+        <div class="pharmacy-counter-grid">
+          <section class="secondary-panel pharmacy-card">
+            <div class="panel-title"><span class="panel-icon">01</span><div><h3>Find patient</h3><p>Search by registered name, phone, or patient ID.</p></div></div>
+            <form id="pharmacy-patient-search" class="pharmacy-inline-form">
+              <label class="billing-label">Patient name / phone / ID<input id="pharmacy-patient-query" type="search" required autocomplete="off" placeholder="e.g. patient name or #123"/></label>
+              <button class="admin-btn-primary" type="submit">Search</button>
+            </form>
+            <div id="pharmacy-patient-results" class="pharmacy-results" aria-live="polite"><p class="admin-muted">Search for a registered patient.</p></div>
+            <div id="pharmacy-selected-patient" class="pharmacy-selected-patient" hidden></div>
+          </section>
+
+          <section class="secondary-panel pharmacy-card">
+            <div class="panel-title"><span class="panel-icon">02</span><div><h3>Add prescribed medicine</h3><p>Choose the medicine from available stock; name and price come from inventory.</p></div></div>
+            <form id="pharmacy-cart-item-form" class="pharmacy-form-grid">
+              <label class="billing-label pharmacy-span-2">Search medicine<input id="pharmacy-dispense-search" type="search" autocomplete="off" placeholder="Search name, strength, form, manufacturer, or batch"/></label>
+              <label class="billing-label pharmacy-span-2">Available medicine / batch<select id="pharmacy-dispense-stock" name="stock_id" required><option value="">Select an in-stock, unexpired medicine...</option></select></label>
+              <label class="billing-label">Quantity on prescription<input name="quantity" type="number" min="1" step="1" required value="1"/></label>
+              <label class="billing-label">Directions (optional)<input name="instructions" maxlength="240" placeholder="As written by doctor"/></label>
+              <button class="admin-btn-primary pharmacy-span-2" type="submit">Add to bill</button>
+            </form>
+            <p id="pharmacy-cart-status" class="admin-muted" role="status">Check the paper prescription before entering medicines and quantities.</p>
+          </section>
+
+          <section class="secondary-panel pharmacy-card pharmacy-cart-card">
+            <div class="panel-title"><span class="panel-icon">03</span><div><h3>Patient bill</h3><p>Review all medicine lines and amounts before completing payment.</p></div></div>
+            <form id="pharmacy-checkout-form">
+              <label class="billing-label pharmacy-reference">Prescription number / reference<input id="pharmacy-prescription-reference" maxlength="240" placeholder="Optional reference"/></label>
+              <div id="pharmacy-cart-list" class="pharmacy-table-wrap"><p class="admin-muted">Add prescribed medicines to start a bill.</p></div>
+              <div class="pharmacy-total-row"><span>Subtotal</span><strong id="pharmacy-cart-subtotal">₹0.00</strong></div>
+              <div class="pharmacy-checkout-fields">
+                <label class="billing-label">Discount (₹)<input id="pharmacy-discount" type="number" min="0" step="0.01" value="0"/></label>
+                <label class="billing-label">Payment method<select id="pharmacy-payment-method" required><option>Cash</option><option>UPI</option><option>Card</option><option>Other</option></select></label>
+              </div>
+              <div class="pharmacy-total-row pharmacy-grand-total"><span>Total to pay</span><strong id="pharmacy-cart-total">₹0.00</strong></div>
+              <button id="pharmacy-checkout-btn" class="admin-btn-primary pharmacy-checkout-button" type="submit" disabled>Create bill &amp; deduct stock</button>
+              <p id="pharmacy-checkout-status" class="admin-muted" role="status"></p>
+            </form>
+          </section>
+
+          <section class="secondary-panel pharmacy-card pharmacy-bills-card">
+            <div class="panel-title"><span class="panel-icon">04</span><div><h3>Recent bills</h3><p>Re-open and print previously created bills.</p></div><button id="pharmacy-refresh-bills" class="admin-btn-ghost small" type="button">Refresh</button></div>
+            <div id="pharmacy-invoice-list" class="pharmacy-table-wrap"><p class="admin-muted">Loading bills...</p></div>
+          </section>
+        </div>
+        <p class="pharmacy-safety-note">Verify patient identity and the signed paper prescription. This receipt calculates the entered selling price and discount; it does not calculate GST/tax.</p>
+      </section>
+
+      <section id="pharmacy-view-catalog" class="pharmacy-view" hidden>
+        <div class="workspace-heading">
+          <div><p class="admin-kicker">SUPPLIED OPHTHALMOLOGY PRODUCT LISTS</p><h1>Medicine catalogue</h1><p>Search products from the clinic-supplied catalogues. Catalogue entries are references only; they are not proof of stock or a prescription.</p></div>
+          <button id="pharmacy-catalog-to-stock" class="admin-btn-ghost" type="button">Receive stock</button>
+        </div>
+        <section class="secondary-panel pharmacy-card">
+          <label class="billing-label pharmacy-stock-search">Search by medicine, generic, strength, or manufacturer<input id="pharmacy-catalog-browse-search" type="search" autocomplete="off" placeholder="Start typing a product name"/></label>
+          <p id="pharmacy-catalog-browse-status" class="admin-muted" role="status">Loading the supplied medicine lists...</p>
+          <div id="pharmacy-catalog-browse-list" class="pharmacy-table-wrap" aria-live="polite"><p class="admin-muted">Loading catalogue...</p></div>
+          <p class="pharmacy-safety-note">Confirm the exact product, pack, batch, expiry and current supplier price before receiving or dispensing. Reference MRP is informational only.</p>
+        </section>
+      </section>
+
+      <section id="pharmacy-view-inventory" class="pharmacy-view" hidden>
+        <div class="workspace-heading">
+          <div><p class="admin-kicker">INTERNAL STOCK MANAGEMENT</p><h1>Stock room &amp; alerts</h1><p>Receive supplier batches, monitor low stock and expiry, and correct stock counts.</p></div>
+          <button id="pharmacy-refresh-btn" class="admin-btn-ghost" type="button">Refresh inventory</button>
+        </div>
+        <section class="secondary-panel pharmacy-card pharmacy-alert-card">
+          <div class="panel-title"><span class="panel-icon">!</span><div><h3>Needs attention</h3><p>Low or empty stock, expired batches, and batches expiring in 30 days.</p></div></div>
+          <div id="pharmacy-alert-list" class="pharmacy-alert-list" aria-live="polite"><p class="admin-muted">Loading stock alerts...</p></div>
+        </section>
+        <div class="pharmacy-inventory-grid">
+          <section class="secondary-panel pharmacy-card">
+            <div class="panel-title"><span class="panel-icon">01</span><div><h3>Receive a supplier batch</h3><p>Record the supplier invoice, purchase cost, selling price and actual batch details.</p></div></div>
+            <div class="pharmacy-catalog-picker">
+              <label class="billing-label pharmacy-stock-search">Search your supplied medicine catalogue<input id="pharmacy-catalog-query" type="search" autocomplete="off" placeholder="Brand, generic, strength, or manufacturer"/></label>
+              <label class="billing-label">Select medicine from catalogue
+                <select id="pharmacy-catalog-select"><option value="">Loading medicine catalogue...</option></select>
+              </label>
+              <p id="pharmacy-catalog-info" class="admin-muted" role="status"></p>
+              <p class="admin-muted">Selecting fills the medicine details below. Catalogue entries are not stock; enter the actual batch, expiry, quantity and prices from the pack/invoice.</p>
+            </div>
+            <form id="pharmacy-stock-form" class="pharmacy-form-grid">
+              <label class="billing-label pharmacy-span-2">Medicine name<input name="medicine_name" required maxlength="160" placeholder="Name printed on medicine pack"/></label>
+              <label class="billing-label">Manufacturer<input name="manufacturer" maxlength="120" placeholder="Optional"/></label>
+              <label class="billing-label">Strength<input name="strength" maxlength="120" placeholder="As printed on pack"/></label>
+              <label class="billing-label">Dosage form<input name="dosage_form" maxlength="80" placeholder="Eye drops, ointment, tablet..."/></label>
+              <label class="billing-label">Batch number<input name="batch_number" required maxlength="80"/></label>
+              <label class="billing-label">Expiry date<input name="expiry_date" type="date" required/></label>
+              <label class="billing-label">Quantity received<input name="quantity" type="number" min="1" max="100000" step="1" required/></label>
+              <label class="billing-label">Purchase cost per unit (₹)<input name="purchase_unit_cost" type="number" min="0" step="0.01" required value="0"/></label>
+              <label class="billing-label">Selling price per unit (₹)<input name="sale_price" type="number" min="0.01" step="0.01" required/></label>
+              <label class="billing-label">Low-stock alert at<input name="reorder_level" type="number" min="0" max="100000" step="1" value="5" required/></label>
+              <label class="billing-label">Supplier<input name="supplier" maxlength="160" placeholder="Supplier name"/></label>
+              <label class="billing-label">Supplier invoice number<input name="supplier_invoice_ref" maxlength="120" placeholder="Optional"/></label>
+              <div class="pharmacy-purchase-total pharmacy-span-2">Purchase total: <strong id="pharmacy-purchase-total">₹0.00</strong></div>
+              <button class="admin-btn-primary pharmacy-span-2" type="submit">Save received stock</button>
+            </form>
+            <p id="pharmacy-stock-status" class="admin-muted" role="status"></p>
+          </section>
+          <section class="secondary-panel pharmacy-card">
+            <div class="panel-title"><span class="panel-icon">02</span><div><h3>Inventory by batch</h3><p>Medicine names in the counter menu are fetched from this stock.</p></div></div>
+            <label class="billing-label pharmacy-stock-search">Search medicine<input id="pharmacy-stock-query" type="search" placeholder="Medicine, manufacturer, or batch"/></label>
+            <div id="pharmacy-stock-list" class="pharmacy-table-wrap"><p class="admin-muted">Loading stock...</p></div>
+          </section>
+          <section class="secondary-panel pharmacy-card">
+            <div class="panel-title"><span class="panel-icon">03</span><div><h3>Correct stock count</h3><p>For a physical stock count, damage, or other documented correction.</p></div></div>
+            <form id="pharmacy-adjust-form" class="pharmacy-form-grid">
+              <label class="billing-label pharmacy-span-2">Medicine batch<select id="pharmacy-adjust-stock" name="stock_id" required><option value="">Select a batch...</option></select></label>
+              <label class="billing-label">Quantity change<input name="quantity_delta" type="number" step="1" required placeholder="e.g. 5 or -1"/></label>
+              <label class="billing-label">Reason<input name="reason" required minlength="3" maxlength="240" placeholder="Stock count correction"/></label>
+              <button class="admin-btn-ghost pharmacy-span-2" type="submit">Save stock correction</button>
+            </form>
+            <p id="pharmacy-adjust-status" class="admin-muted" role="status"></p>
+          </section>
+          <section class="secondary-panel pharmacy-card">
+            <div class="panel-title"><span class="panel-icon">04</span><div><h3>Stock activity</h3><p>Receipts, corrections, and billed medicine dispensing.</p></div></div>
+            <div id="pharmacy-movement-list" class="pharmacy-table-wrap"><p class="admin-muted">Loading stock activity...</p></div>
+          </section>
+        </div>
+      </section>
+
+      <section id="pharmacy-invoice-preview" class="pharmacy-invoice-preview" hidden></section>
+    </main>
+  </div>
+  <script src="https://www.gstatic.com/firebasejs/10.13.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.1/firebase-auth-compat.js"></script>
+  <script src="static/js/firebase-config.js?v=3"></script>
+  <script src="static/js/firebase-client.js?v=3"></script>
+  <script type="module" src="static/js/pharmacy.js?v=10"></script>
+</body>
+</html>

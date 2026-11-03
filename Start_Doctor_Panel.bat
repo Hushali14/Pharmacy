@@ -19,7 +19,9 @@ if not exist ".deps_installed" (
 )
 
 REM Open the doctor panel in the browser after a short delay, then start the server
-start "" cmd /c "timeout /t 3 >nul & start http://127.0.0.1:8000/admin.html"
+for /f "delims=" %%u in ('python staff_portal.py admin') do set DOCTOR_URL=%%u
+echo Doctor panel (private link): %DOCTOR_URL%
+start "" cmd /c "timeout /t 3 >nul & start %DOCTOR_URL%"
 
 uvicorn main:app --reload
 

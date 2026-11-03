@@ -132,6 +132,7 @@
 }
 .exam-manual-row { display: flex; gap: 10px; }
 .exam-manual-row input { flex: 1; }
+#manual-single, .group-single { min-width: 0; }
 
 .exam-manual-group-row {
   margin-bottom: 10px;

@@ -3,6 +3,7 @@ from fastapi import APIRouter, HTTPException, Header
 from pydantic import BaseModel
 from typing import Optional
 from config import ADMIN_PASSWORD
+from models.auth_security import require_admin_credential
 from models.database import get_patient
 from models import coding_agent
 
@@ -10,10 +11,7 @@ router = APIRouter(prefix="/coding", tags=["Clinical Coding Agent (A16)"])
 
 
 def _check_password(x_admin_password: Optional[str]):
-    if not ADMIN_PASSWORD:
-        raise HTTPException(503, "Admin panel is disabled — set ADMIN_PASSWORD in backend/.env")
-    if not x_admin_password or x_admin_password != ADMIN_PASSWORD:
-        raise HTTPException(401, "Incorrect admin password.")
+    require_admin_credential(x_admin_password, ADMIN_PASSWORD)
 
 
 class SuggestCodes(BaseModel):

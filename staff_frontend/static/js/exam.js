@@ -1,5 +1,8 @@
 import { BASE } from "./api.js";
 import { Voice } from "./voice.js";
+import {
+  readStaffSession, staffSessionHeaders, validateStaffSession,
+} from "./staff-session.js";
 
 const voice = new Voice();
 const $ = id => document.getElementById(id);
@@ -8,9 +11,17 @@ const params = new URLSearchParams(location.search);
 let patientId = params.get("patient_id");
 let patientName = params.get("name") || "";
 
-const adminPassword = sessionStorage.getItem("nv_admin_pw");
-if (!adminPassword) {
+const adminSession = readStaffSession("admin");
+if (!adminSession) {
   location.href = "admin.html";
+} else {
+  validateStaffSession("admin", adminSession).catch(() => {
+    location.href = "admin.html";
+  });
+  const expiresAt = Date.parse(adminSession.expires_at);
+  if (Number.isFinite(expiresAt)) {
+    window.setTimeout(() => { location.href = "admin.html"; }, Math.max(0, expiresAt - Date.now()));
+  }
 }
 
 // 3x3 grid order (row-major) and short on-screen labels for each cell.
@@ -31,7 +42,7 @@ async function examReq(path, opts = {}) {
     ...opts,
     headers: {
       "Content-Type": "application/json",
-      "X-Admin-Password": adminPassword,
+      ...staffSessionHeaders("admin"),
       ...(opts.headers || {}),
     },
   });
@@ -133,7 +144,20 @@ async function loadFindings() {
 
 // ── 9-Gaze photo grid ───────────────────────────────────────────────────
 let lastGazePhotos = [];
+let gazeObjectUrls = [];
+let recenterObjectUrl = null;
+
+async function fetchGazePhotoUrl(position) {
+  const response = await fetch(`${BASE}/exam/gaze-photo-file/${patientId}/${position}`, {
+    headers: staffSessionHeaders("admin"),
+  });
+  if (!response.ok) throw new Error(`Could not load photo (${response.status}).`);
+  return URL.createObjectURL(await response.blob());
+}
+
 function renderGazeGrid(photos) {
+  gazeObjectUrls.forEach(URL.revokeObjectURL);
+  gazeObjectUrls = [];
   lastGazePhotos = photos || [];
   const byPos = {};
   (photos || []).forEach(p => { byPos[p.position] = p; });
@@ -148,10 +172,9 @@ function renderGazeGrid(photos) {
     if (photo) {
       cell.title = `Drag to move, or tap to open crop tool for "${label}"`;
       cell.draggable = true;
-      const src = `${BASE}/exam/gaze-photo-file/${patientId}/${pos}?password=${encodeURIComponent(adminPassword)}&t=${Date.now()}`;
       const cropPct = Math.round((photo.crop_y ?? 0.3) * 100);
       cell.innerHTML = `
-        <img src="${src}" alt="${escapeHtml(label)}" style="object-position: center ${cropPct}%" draggable="false"/>
+        <img alt="${escapeHtml(label)}" style="object-position: center ${cropPct}%" draggable="false"/>
         <div class="gaze-cell-label">${escapeHtml(label)}</div>
         <button class="gaze-cell-reassign" title="Move to a different position">↻</button>
         <button class="gaze-cell-replace" title="Replace this photo">📷</button>
@@ -194,6 +217,19 @@ function renderGazeGrid(photos) {
     });
 
     grid.appendChild(cell);
+    if (photo) {
+      const image = cell.querySelector("img");
+      fetchGazePhotoUrl(pos).then(url => {
+        if (!image.isConnected) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        image.src = url;
+        gazeObjectUrls.push(url);
+      }).catch(error => {
+        image.alt = error.message;
+      });
+    }
   });
 
   // Fallback: dropping anywhere in the grid's gaps (not on a specific
@@ -229,9 +265,10 @@ function openRecenterModal(pos) {
 
   const img = $("gaze-recenter-img");
   const box = $("gaze-crop-box");
-  img.src = `${BASE}/exam/gaze-photo-file/${patientId}/${pos}?password=${encodeURIComponent(adminPassword)}&t=${Date.now()}`;
+  img.removeAttribute("src");
+  if (recenterObjectUrl) URL.revokeObjectURL(recenterObjectUrl);
+  recenterObjectUrl = null;
   $("gaze-recenter-modal").style.display = "flex";
-
   const setup = () => {
     const renderedW = img.clientWidth;
     const renderedH = img.clientHeight;
@@ -241,12 +278,27 @@ function openRecenterModal(pos) {
     box.style.height = `${boxH}px`;
     box.style.top = `${cropBoxState.topPx}px`;
   };
-  if (img.complete) setup(); else img.onload = setup;
+  fetchGazePhotoUrl(pos).then(url => {
+    if (recenterPosition !== pos) {
+      URL.revokeObjectURL(url);
+      return;
+    }
+    recenterObjectUrl = url;
+    img.onload = setup;
+    img.src = url;
+    if (img.complete) setup();
+  }).catch(error => {
+    $("gaze-recenter-modal").style.display = "none";
+    alert(error.message);
+  });
 }
 
 function closeRecenterModal() {
   $("gaze-recenter-modal").style.display = "none";
   recenterPosition = null;
+  $("gaze-recenter-img").removeAttribute("src");
+  if (recenterObjectUrl) URL.revokeObjectURL(recenterObjectUrl);
+  recenterObjectUrl = null;
 }
 
 function onCropDragStart(e) {
@@ -320,7 +372,7 @@ async function uploadGazePhoto(file, targetPosition = null) {
   try {
     const res = await fetch(`${BASE}/exam/gaze-photo`, {
       method: "POST",
-      headers: { "X-Admin-Password": adminPassword },
+      headers: staffSessionHeaders("admin"),
       body: form,
     });
     if (!res.ok) {
@@ -364,7 +416,7 @@ async function downloadExamPdf() {
   btn.textContent = "⏳ Preparing..."; btn.disabled = true;
   try {
     const res = await fetch(`${BASE}/admin/patients/${patientId}/report/exam`, {
-      headers: { "X-Admin-Password": adminPassword },
+      headers: staffSessionHeaders("admin"),
     });
     if (!res.ok) {
       const b = await res.json().catch(() => ({}));
@@ -389,7 +441,7 @@ async function downloadGazePdf() {
   btn.textContent = "⏳ Preparing..."; btn.disabled = true;
   try {
     const res = await fetch(`${BASE}/admin/patients/${patientId}/report/gaze`, {
-      headers: { "X-Admin-Password": adminPassword },
+      headers: staffSessionHeaders("admin"),
     });
     if (!res.ok) {
       const b = await res.json().catch(() => ({}));
@@ -405,6 +457,38 @@ async function downloadGazePdf() {
     alert(`Could not download PDF: ${e.message}`);
   } finally {
     btn.textContent = original; btn.disabled = false;
+  }
+}
+
+async function completeCheckupAndDownloadReport() {
+  const btn = $("exam-complete-checkup-btn");
+  const original = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "⏳ Generating report...";
+  try {
+    const report = await examReq(`/admin/patients/${patientId}/report/checkup`, { method: "POST" });
+    const response = await fetch(
+      `${BASE}/admin/patients/${patientId}/report/checkup/${report.file_id}`,
+      { headers: staffSessionHeaders("admin") },
+    );
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.detail || `HTTP ${response.status}`);
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = report.file_name;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    addLogBubble("ai", "Checkup report generated and saved. You can view it later in Admin → Reports → Patient files.");
+  } catch (error) {
+    alert(`Could not complete the checkup report: ${error.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = original;
   }
 }
 
@@ -499,6 +583,7 @@ function initExamUI() {
       row.innerHTML = `
         <label>${escapeHtml(subField)}</label>
         <div class="exam-manual-row">
+          <input type="text" class="group-single" data-field="${escapeHtml(subField)}" placeholder="Single value / one-sided"/>
           <input type="text" class="group-right" data-field="${escapeHtml(subField)}" placeholder="Right eye"/>
           <input type="text" class="group-left" data-field="${escapeHtml(subField)}" placeholder="Left eye"/>
         </div>`;
@@ -511,6 +596,9 @@ function initExamUI() {
     $("manual-save-btn").style.display = "";
     $("manual-group-panel").style.display = "none";
     $("manual-field").value = "";
+    $("manual-single").value = "";
+    $("manual-right").value = "";
+    $("manual-left").value = "";
   }
 
   $("manual-field").addEventListener("input", () => {
@@ -519,17 +607,28 @@ function initExamUI() {
     else if ($("manual-group-panel").style.display !== "none") hideGroupPanel();
   });
 
+  function normalizeManualEntryValues({ single_value = "", right_value = "", left_value = "" } = {}) {
+    const single = single_value.trim();
+    const right = right_value.trim();
+    const left = left_value.trim();
+    if (single && !right && !left) return { right_value: single, left_value: "" };
+    return { right_value: right, left_value: left };
+  }
+
   $("manual-group-cancel-btn").addEventListener("click", hideGroupPanel);
 
   $("manual-group-save-btn").addEventListener("click", async () => {
+    const singles = Array.from(document.querySelectorAll(".group-single"));
     const rights = Array.from(document.querySelectorAll(".group-right"));
     const lefts = Array.from(document.querySelectorAll(".group-left"));
     const toSave = [];
-    rights.forEach((r, i) => {
-      const right_value = r.value.trim();
+    singles.forEach((s, i) => {
+      const single_value = s.value.trim();
+      const right_value = rights[i].value.trim();
       const left_value = lefts[i].value.trim();
-      if (right_value || left_value) {
-        toSave.push({ field_name: r.dataset.field, right_value, left_value });
+      const normalized = normalizeManualEntryValues({ single_value, right_value, left_value });
+      if (normalized.right_value || normalized.left_value) {
+        toSave.push({ field_name: s.dataset.field, ...normalized });
       }
     });
     if (!toSave.length) { alert("Fill in at least one field before saving."); return; }
@@ -554,14 +653,17 @@ function initExamUI() {
     const field_name = $("manual-field").value.trim();
     const right_value = $("manual-right").value.trim();
     const left_value = $("manual-left").value.trim();
+    const single_value = $("manual-single").value.trim();
     if (!field_name) return;
     if (isGroupTrigger(field_name)) return; // handled by the group Save All button instead
+    const normalized = normalizeManualEntryValues({ single_value, right_value, left_value });
+    if (!normalized.right_value && !normalized.left_value) return;
     try {
       const r = await examReq("/exam/manual", {
         method: "POST",
-        body: JSON.stringify({ patient_id: Number(patientId), field_name, right_value, left_value }),
+        body: JSON.stringify({ patient_id: Number(patientId), field_name, ...normalized }),
       });
-      $("manual-field").value = ""; $("manual-right").value = ""; $("manual-left").value = "";
+      $("manual-field").value = ""; $("manual-single").value = ""; $("manual-right").value = ""; $("manual-left").value = "";
       renderFindings(r.all_findings);
     } catch (e) {
       alert(`Could not save: ${e.message}`);
@@ -570,6 +672,7 @@ function initExamUI() {
 
   $("exam-refresh-btn").addEventListener("click", loadFindings);
   $("exam-pdf-btn").addEventListener("click", downloadExamPdf);
+  $("exam-complete-checkup-btn").addEventListener("click", completeCheckupAndDownloadReport);
 
   $("gaze-file-input").addEventListener("change", async e => {
     const files = Array.from(e.target.files || []);

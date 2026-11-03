@@ -3,6 +3,7 @@ from fastapi import APIRouter, HTTPException, Header
 from pydantic import BaseModel
 from typing import Optional
 from config import ADMIN_PASSWORD
+from models.auth_security import require_admin_credential
 from models.result_insights import get_result_insights
 from models.clinical_insights import get_clinical_insights
 from models.database import get_clinical_insights_log
@@ -11,10 +12,7 @@ router = APIRouter(prefix="/insights", tags=["Clinical & Result Insights (A10, A
 
 
 def _check_password(x_admin_password: Optional[str]):
-    if not ADMIN_PASSWORD:
-        raise HTTPException(503, "Admin panel is disabled — set ADMIN_PASSWORD in backend/.env")
-    if not x_admin_password or x_admin_password != ADMIN_PASSWORD:
-        raise HTTPException(401, "Incorrect admin password.")
+    require_admin_credential(x_admin_password, ADMIN_PASSWORD)
 
 
 class InsightQuery(BaseModel):
