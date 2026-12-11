@@ -22,6 +22,8 @@ services:
         sync: false           # ← Add in Render dashboard manually
       - key: SECRET_KEY
         generateValue: true
+      - key: DATABASE_URL
+        sync: false
       - key: STAFF_ALLOWED_EMAIL
         value: betic.ghrce@raisoni.net   # only mailbox that can create doctor/pharmacy accounts
       - key: STAFF_PORTAL_KEY

@@ -327,6 +327,7 @@ def generate_checkup_report_pdf(
     photos: list[dict],
     photo_dir: str,
     medications: list[dict],
+    oct_images: list[dict] | None = None,
 ) -> bytes:
     """Build the doctor's complete checkup report from the current patient record."""
     grid_order = [
@@ -485,6 +486,47 @@ def generate_checkup_report_pdf(
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
     ]))
     elements.append(gaze_table)
+
+    oct_images = oct_images or []
+    if oct_images:
+        elements.append(PageBreak())
+        _header(elements, "OCT Imaging")
+        elements.append(_kv_table([
+            ("Patient Name", safe(patient.get("child_name"))),
+            ("Patient ID", f"#{patient['id']}"),
+        ]))
+        for index, oct_image in enumerate(oct_images):
+            if index:
+                elements.append(PageBreak())
+            elements.append(Paragraph(
+                f"<b>{safe(oct_image.get('file_name') or f'OCT image {index + 1}')}</b>",
+                _normal,
+            ))
+            image_path = oct_image.get("file_path", "")
+            if not image_path or not os.path.isfile(image_path):
+                elements.append(Paragraph("OCT image file is unavailable.", _normal))
+                continue
+            try:
+                with Image.open(image_path) as source:
+                    image = source.convert("RGB")
+                    image.thumbnail((1800, 1800))
+                    image_buffer = io.BytesIO()
+                    image.save(image_buffer, format="JPEG", quality=90)
+                    image_buffer.seek(0)
+                max_width, max_height = 170*mm, 215*mm
+                scale = min(max_width / image.width, max_height / image.height)
+                elements.append(RLImage(
+                    image_buffer,
+                    width=image.width * scale,
+                    height=image.height * scale,
+                ))
+            except (OSError, ValueError):
+                elements.append(Paragraph("OCT image could not be loaded.", _normal))
+            elements.append(Spacer(1, 4))
+    else:
+        elements.append(Paragraph("OCT Imaging", _h2_style))
+        elements.append(Paragraph("No OCT images uploaded for this patient.", _normal))
+
     _footer(elements)
     doc.build(elements)
     return buf.getvalue()

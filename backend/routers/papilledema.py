@@ -2,6 +2,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Header, UploadFile, File, Form
 from typing import Optional
 from config import ADMIN_PASSWORD
+from starlette.concurrency import run_in_threadpool
 from models.auth_security import require_admin_credential
 from models.database import save_exam_finding, get_patient
 from models.papilledema_model import predict_papilledema, CLASS_0, CLASS_1, RISK_LEVEL
@@ -51,7 +52,7 @@ async def predict(
 
     image_bytes = await file.read()
     try:
-        result = predict_papilledema(image_bytes)
+        result = await run_in_threadpool(predict_papilledema, image_bytes)
     except Exception as e:
         print(f"❌ Papilledema prediction error: {e}")
         raise HTTPException(500, "Could not run the model on this image — is it a valid photo?")

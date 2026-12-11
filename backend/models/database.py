@@ -2,7 +2,7 @@ from __future__ import annotations
 import sqlite3, hashlib
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional, List, Dict
-from config import DB_NAME, DATABASE_URL
+from config import DB_BACKEND, DB_NAME, DATABASE_URL
 
 
 class _SQLiteCursor(sqlite3.Cursor):
@@ -16,14 +16,32 @@ class _SQLiteConnection(sqlite3.Connection):
 
 
 def is_postgres() -> bool:
-    return bool(DATABASE_URL)
+    return DB_BACKEND != "sqlite" and bool(DATABASE_URL)
+
+_pg_pool = None
 
 
 def get_conn():
     if is_postgres():
+        global _pg_pool
         import psycopg
         from psycopg.rows import dict_row
-        conn = psycopg.connect(DATABASE_URL, row_factory=dict_row)
+        if _pg_pool is None:
+            from psycopg_pool import ConnectionPool
+            _pg_pool = ConnectionPool(
+                conninfo=DATABASE_URL,
+                kwargs={"row_factory": dict_row,
+                        "connect_timeout": 10,
+                        "keepalives": 1,
+                        "keepalives_idle": 30,
+                        "keepalives_interval": 10,
+                        "keepalives_count": 3},
+                min_size=1,
+                max_size=10,
+                open=True,
+            )
+        conn = _pg_pool.getconn()
+        conn.close = lambda: _pg_pool.putconn(conn)
         return conn
     conn = sqlite3.connect(DB_NAME, factory=_SQLiteConnection)
     conn.row_factory = sqlite3.Row
@@ -858,7 +876,7 @@ def init_db():
     )""")
 
     conn.commit(); conn.close()
-    print("✅ DB initialized — 6 Layer-1 agents + 13 CareFlow-gap agent tables ready")
+    print("DB initialized - 6 Layer-1 agents + 13 CareFlow-gap agent tables ready")
 
 # ── CRUD helpers ──────────────────────────────────────────────────────────────
 

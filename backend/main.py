@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from models.database import init_db
 from models.pharmacy import init_pharmacy_db
@@ -85,11 +86,11 @@ async def require_daily_staff_session(request: Request, call_next):
 
 @app.on_event("startup")
 async def startup():
-    init_db()
-    init_pharmacy_db()
+    await run_in_threadpool(init_db)
+    await run_in_threadpool(init_pharmacy_db)
     os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-    print("🧠 NeuroVista AI v2.0 started")
-    print("🔒 Staff portals are hidden. Open them ONLY with these private links:")
+    print("NeuroVista AI v2.0 started")
+    print("Staff portals are hidden. Open them ONLY with these private links:")
     print("   Doctor   :", portal_url("admin", port=PORT))
     print("   Pharmacy :", portal_url("pharmacy", port=PORT))
     print(f"   (setup / unlock email: {STAFF_ALLOWED_EMAIL})")
@@ -183,4 +184,53 @@ if os.path.exists(frontend_path):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("main:app", host="0.0.0.0", port=PORT, reload=True)
+    uvicorn.run("main:app", host="0.0.0.0", port=PORT, reload=False)
+import os
+import requests
+from fastapi import File, HTTPException, UploadFile
+
+OCT_AI_API_URL = os.getenv("OCT_AI_API_URL", "").rstrip("/")
+
+
+@app.post("/api/oct/analyze")
+async def proxy_oct_analyze(file: UploadFile = File(...)):
+    target_url = os.getenv("OCT_AI_API_URL", "").rstrip("/") or OCT_AI_API_URL
+    if not target_url:
+        raise HTTPException(status_code=503, detail="OCT_AI_API_URL is not configured in .env")
+    content = await file.read()
+    try:
+        resp = requests.post(
+            f"{target_url}/analyze",
+            params={"include_images": "true"},
+            headers={"ngrok-skip-browser-warning": "true"},
+            files={"file": (file.filename or "oct_scan.png", content, file.content_type or "image/png")},
+            timeout=120,
+        )
+        resp.raise_for_status()
+        return resp.json()
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"OCT AI server error: {exc}")
+
+
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# AUTHENTICATION DEBUG MODE
+DEBUG_AUTH = os.getenv("DEBUG_AUTH", "false").lower() == "true"
+
+if DEBUG_AUTH:
+    print("\n" + "=" * 45)
+    print("       AUTHENTICATION DEBUG MODE")
+    print("=" * 45)
+
+    print("\n[ADMIN CREDENTIALS]")
+    print("Username:", os.getenv("ADMIN_USERNAME"))
+    print("Password:", os.getenv("ADMIN_PASSWORD"))
+
+    print("\n[PHARMACY CREDENTIALS]")
+    print("Username:", os.getenv("PHARMACY_USERNAME"))
+    print("Password:", os.getenv("PHARMACY_PASSWORD"))
+
+    print("\n" + "=" * 45)

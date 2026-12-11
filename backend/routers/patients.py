@@ -240,7 +240,7 @@ def _collected_so_far(patient_id: int, module: int, step_index: int) -> dict:
     from models.database import get_conn
     conn = get_conn(); c = conn.cursor()
     table = FLOWS[module]["table"]
-    c.execute(f"SELECT * FROM {table} WHERE patient_id=?", (patient_id,))
+    c.execute(f"SELECT * FROM {table} WHERE patient_id=%s", (patient_id,))
     row = c.fetchone(); conn.close()
     return dict(row) if row else {}
 

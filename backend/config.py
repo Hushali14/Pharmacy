@@ -5,6 +5,7 @@ load_dotenv()
 GROQ_API_KEY   = os.getenv("GROQ_API_KEY", "")
 SECRET_KEY     = os.getenv("SECRET_KEY", "")
 DATABASE_URL   = os.getenv("DATABASE_URL")
+DB_BACKEND     = os.getenv("DB_BACKEND", "").strip().lower()
 DB_NAME        = os.getenv("DB_NAME", "neurovista.db")
 UPLOAD_FOLDER  = os.getenv("UPLOAD_FOLDER", "uploads")
 PORT           = int(os.getenv("PORT", 8000))
@@ -12,6 +13,7 @@ ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "")
 PHARMACY_USERNAME = os.getenv("PHARMACY_USERNAME", "")
 PHARMACY_PASSWORD = os.getenv("PHARMACY_PASSWORD", "")
+OCT_AI_API_URL = os.getenv("OCT_AI_API_URL", "").strip()
 
 
 def staff_env_credentials(role: str) -> tuple[str, str]:
@@ -66,3 +68,6 @@ if not all((
     FIREBASE_STORAGE_BUCKET, FIREBASE_MESSAGING_SENDER_ID, FIREBASE_APP_ID,
 )):
     print("[WARNING] Firebase Web App settings are incomplete — Google/Phone sign-in is disabled")
+# Add this at the very bottom of config.py
+print(f"DEBUG CHECK: Admin Username is [{ADMIN_USERNAME}]")
+print(f"DEBUG CHECK: Admin Password is [{ADMIN_PASSWORD}]")

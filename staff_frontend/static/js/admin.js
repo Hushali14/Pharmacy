@@ -672,6 +672,39 @@ async function viewCheckupReport(patientId, fileId) {
   }
 }
 
+async function octImageBlob(patientId, fileId, inline) {
+  const query = inline ? "?inline=true" : "";
+  const response = await fetch(
+    `${BASE}/admin/patients/${patientId}/oct/${fileId}${query}`,
+    { headers: adminAuthHeaders() },
+  );
+  if (!response.ok) {
+    let message = `HTTP ${response.status}`;
+    try { message = (await response.json()).detail || message; } catch {}
+    throw new Error(message);
+  }
+  return response.blob();
+}
+
+async function viewOctImage(patientId, fileId) {
+  const previewWindow = window.open("about:blank", "_blank");
+  if (!previewWindow) throw new Error("Allow pop-ups to view the OCT image.");
+  try {
+    const url = URL.createObjectURL(await octImageBlob(patientId, fileId, true));
+    previewWindow.location.href = url;
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (error) {
+    previewWindow.close();
+    throw error;
+  }
+}
+
+async function downloadOctImage(patientId, fileId) {
+  const blob = await octImageBlob(patientId, fileId, false);
+  const extension = blob.type === "image/png" ? "png" : "jpg";
+  saveBlob(blob, `oct_${patientId}_${fileId}.${extension}`);
+}
+
 $("report-share-btn")?.addEventListener("click", async () => {
   const patientId = Number($("report-patient").value);
   const reportType = $("report-share-type").value;
@@ -711,11 +744,31 @@ async function loadPatientFiles(patientId) {
     const record = await adminReq(`/admin/patients/${patientId}`);
     const files = record.files || [];
     target.innerHTML = files.length ? files.map(file => `
-      <div class="admin-file-row"><span>${escapeHtml(file.file_name)} <small>${escapeHtml(file.file_type || "file")}</small></span><span class="admin-file-actions">${file.file_type === "checkup_report" ? `<button class="admin-btn-ghost small" data-view-checkup-report="${file.id}" type="button">View</button>` : ""}<button class="admin-btn-ghost small" data-download-file="${file.id}" type="button">Download</button></span></div>`).join("") : `<p class="admin-muted">No uploaded files for this patient.</p>`;
+      <div class="admin-file-row"><span>${escapeHtml(file.file_name)} <small>${escapeHtml(file.file_type || "file")}</small></span><span class="admin-file-actions">${
+        file.file_type === "oct_image"
+          ? `<button class="admin-btn-ghost small" data-view-oct="${file.id}" type="button">View</button><button class="admin-btn-ghost small" data-download-oct="${file.id}" type="button">Download</button>`
+          : `${file.file_type === "checkup_report" ? `<button class="admin-btn-ghost small" data-view-checkup-report="${file.id}" type="button">View</button>` : ""}<button class="admin-btn-ghost small" data-download-file="${file.id}" type="button">Download</button>`
+      }</span></div>`).join("") : `<p class="admin-muted">No uploaded files for this patient.</p>`;
     target.querySelectorAll("[data-view-checkup-report]").forEach(button => button.addEventListener("click", async () => {
       button.disabled = true;
       try {
         await viewCheckupReport(patientId, button.dataset.viewCheckupReport);
+      } catch (error) {
+        target.insertAdjacentHTML("afterbegin", `<p class="admin-error">${escapeHtml(error.message)}</p>`);
+      } finally { button.disabled = false; }
+    }));
+    target.querySelectorAll("[data-view-oct]").forEach(button => button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        await viewOctImage(patientId, button.dataset.viewOct);
+      } catch (error) {
+        target.insertAdjacentHTML("afterbegin", `<p class="admin-error">${escapeHtml(error.message)}</p>`);
+      } finally { button.disabled = false; }
+    }));
+    target.querySelectorAll("[data-download-oct]").forEach(button => button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        await downloadOctImage(patientId, button.dataset.downloadOct);
       } catch (error) {
         target.insertAdjacentHTML("afterbegin", `<p class="admin-error">${escapeHtml(error.message)}</p>`);
       } finally { button.disabled = false; }
@@ -926,6 +979,8 @@ async function saveFieldForm(form, endpointSuffix, patientId) {
 function renderRecord(record) {
   const { patient, consent, clinical_history, symptoms, appointment, files } = record;
   const contentEl = $("admin-detail-content");
+  const octImages = (files || []).filter(file => file.file_type === "oct_image");
+  const otherFiles = (files || []).filter(file => file.file_type !== "oct_image");
 
   const consentYN = f => consent?.[f] ? "✅ Yes" : "❌ No";
 
@@ -1028,6 +1083,19 @@ function renderRecord(record) {
     ${symptomsSectionHtml}
     ${appointmentSectionHtml}
 
+    <div class="admin-record-section">
+      <div class="section-heading-row"><h4>🩻 OCT Images</h4><span class="ui-badge">${octImages.length} IMAGE${octImages.length === 1 ? "" : "S"}</span></div>
+      <p class="section-helper">Upload OCT scans for this patient. These images can be viewed here and are included in the full checkup report.</p>
+      ${octImages.length ? octImages.map(file => `
+        <div class="admin-file-row"><span>${escapeHtml(file.file_name)}</span><span class="admin-file-actions"><button class="admin-btn-ghost small" data-view-oct="${file.id}" type="button">View</button><button class="admin-btn-ghost small" data-download-oct="${file.id}" type="button">Download</button></span></div>
+      `).join("") : `<p class="admin-muted">No OCT images uploaded for this patient.</p>`}
+      <div class="admin-report-upload">
+        <input type="file" id="admin-oct-file" accept="image/jpeg,image/png,.jpg,.jpeg,.png"/>
+        <button id="admin-oct-upload-btn" type="button">Upload OCT image</button>
+      </div>
+      <p id="admin-oct-status" class="admin-muted" role="status"></p>
+    </div>
+
     <div class="admin-record-section gaze-section">
       <div class="section-heading-row"><h4>👁 9-Gaze Photos</h4><span class="ui-badge">UI READY</span></div>
       <p class="section-helper">Review the nine standard gaze positions. Upload integration can be connected later.</p>
@@ -1037,13 +1105,13 @@ function renderRecord(record) {
     </div>
 
     <div class="admin-record-section">
-      <div class="section-heading-row"><h4>📎 Files & Reports</h4><span class="ui-badge">${files.length} FILE${files.length === 1 ? "" : "S"}</span></div>
+      <div class="section-heading-row"><h4>📎 Files & Reports</h4><span class="ui-badge">${otherFiles.length} FILE${otherFiles.length === 1 ? "" : "S"}</span></div>
       <p class="section-helper">Uploaded reports and images for this patient appear here.</p>
-      ${files.length ? files.map(f => `
+      ${otherFiles.length ? otherFiles.map(f => `
         <div class="admin-file-row">
           <span class="file-name"><span class="file-type-icon">${String(f.file_type || "").includes("image") ? "▧" : "▤"}</span>${escapeHtml(f.file_name)} <span class="admin-muted">(${escapeHtml(f.file_type)})</span></span><span class="file-ready">READY</span>
         </div>
-      `).join("") : `<p class="admin-muted">No files uploaded.</p>`}
+      `).join("") : `<p class="admin-muted">No other files uploaded.</p>`}
 
       <div class="admin-report-upload">
         <input type="file" id="admin-report-file" accept=".pdf,.jpg,.jpeg,.png,.docx"/>
@@ -1079,6 +1147,19 @@ function renderRecord(record) {
   });
 
   $("admin-report-upload-btn")?.addEventListener("click", () => uploadDoctorReport(patient.id));
+  $("admin-oct-upload-btn")?.addEventListener("click", () => uploadPatientOctImage(patient.id));
+  contentEl.querySelectorAll("[data-view-oct]").forEach(button => button.addEventListener("click", async () => {
+    button.disabled = true;
+    try { await viewOctImage(patient.id, button.dataset.viewOct); }
+    catch (error) { alert(`Could not view OCT image: ${error.message}`); }
+    finally { button.disabled = false; }
+  }));
+  contentEl.querySelectorAll("[data-download-oct]").forEach(button => button.addEventListener("click", async () => {
+    button.disabled = true;
+    try { await downloadOctImage(patient.id, button.dataset.downloadOct); }
+    catch (error) { alert(`Could not download OCT image: ${error.message}`); }
+    finally { button.disabled = false; }
+  }));
   contentEl.querySelectorAll("[data-gaze-slot]").forEach(slot => slot.addEventListener("click", () => {
     const toast = document.createElement("div");
     toast.className = "admin-future-toast";
@@ -1176,6 +1257,44 @@ async function downloadExamPdf(patientId) {
   }
 }
 
+
+
+async function uploadPatientOctImage(patientId) {
+  const fileInput = $("admin-oct-file");
+  const statusEl = $("admin-oct-status");
+  const button = $("admin-oct-upload-btn");
+  const file = fileInput?.files[0];
+  if (!file) {
+    statusEl.textContent = "Select an OCT image first.";
+    return;
+  }
+  button.disabled = true;
+  statusEl.textContent = "Uploading OCT image...";
+  try {
+    const formData = new FormData();
+    formData.append("file", file);
+    const response = await fetch(`${BASE}/admin/patients/${patientId}/oct`, {
+      method: "POST",
+      headers: adminAuthHeaders(),
+      body: formData,
+    });
+    if (!response.ok) {
+      let message = `HTTP ${response.status}`;
+      try { message = (await response.json()).detail || message; } catch {}
+      throw new Error(message);
+    }
+    const result = await response.json();
+    await selectPatient(patientId);
+    const refreshedStatus = $("admin-oct-status");
+    if (refreshedStatus) refreshedStatus.textContent = `${result.original_name} uploaded.`;
+    await runOctAiAnalysis(file);
+  } catch (error) {
+    statusEl.textContent = `Could not upload OCT image: ${error.message}`;
+    statusEl.className = "admin-error";
+  } finally {
+    button.disabled = false;
+  }
+}
 async function uploadDoctorReport(patientId) {
   const fileInput = $("admin-report-file");
   const statusEl = $("admin-report-status");
@@ -1233,3 +1352,185 @@ $("admin-theme-btn-login")?.addEventListener("click", toggleAdminTheme);
 
 restoreAdminSession();
 initStaffSetup("admin", document.querySelector("#admin-login .admin-login-card"), showAdminDashboard);
+const LAYER_CARDS_META = [
+  {
+    key: "Background / Vitreous Space",
+    title: "Background / Vitreous Space",
+    swatch: "transparent",
+    border: "1px solid rgba(148,163,184,0.45)",
+    hex: "#000000",
+    desc: "Uncolored space above the retinal surface",
+  },
+  {
+    key: "Upper Retinal Band (Layer 1)",
+    title: "Upper Retinal Band (Layer 1)",
+    swatch: "#FF595E",
+    border: "none",
+    hex: "#FF595E",
+    desc: "Upper macular layer band traced by the model",
+  },
+  {
+    key: "Mid-Upper Retinal Band (Layer 2)",
+    title: "Mid-Upper Retinal Band (Layer 2)",
+    swatch: "#FFCA3A",
+    border: "none",
+    hex: "#FFCA3A",
+    desc: "Middle-upper retinal contour band",
+  },
+  {
+    key: "Thin Inner Boundary (Layer 3)",
+    title: "Thin Inner Boundary (Layer 3)",
+    swatch: "#8AC926",
+    border: "none",
+    hex: "#8AC926",
+    desc: "Thin band between mid and lower layers",
+  },
+  {
+    key: "Thin Outer Boundary (Layer 4)",
+    title: "Thin Outer Boundary (Layer 4)",
+    swatch: "#1982C4",
+    border: "none",
+    hex: "#1982C4",
+    desc: "Thin outer/choroidal boundary band",
+  },
+  {
+    key: "Deep / Sub-Retinal Region (Layer 5)",
+    title: "Deep / Sub-Retinal Region (Layer 5)",
+    swatch: "#6A4C93",
+    border: "none",
+    hex: "#6A4C93",
+    desc: "Deeper lower region below the segmented retinal bands",
+  },
+];
+
+function matchAreaPct(areas, meta) {
+  if (!areas || typeof areas !== "object") return 0;
+  if (areas[meta.key] != null) return Number(areas[meta.key]) || 0;
+  const prefix = meta.title.split("(")[0].trim().toLowerCase();
+  for (const [k, v] of Object.entries(areas)) {
+    if (k.toLowerCase().includes(prefix) || prefix.includes(k.toLowerCase())) {
+      return Number(v) || 0;
+    }
+  }
+  return 0;
+}
+
+async function runOctAiAnalysis(file) {
+  const uploadBtn = $("admin-oct-upload-btn");
+  let box = document.getElementById("octAiResultBox");
+  if (!box && uploadBtn?.parentElement) {
+    box = document.createElement("div");
+    box.id = "octAiResultBox";
+    box.style.cssText =
+      "margin-top:14px;padding:16px;border-radius:12px;background:#0b1220;color:#f1f5f9;border:1px solid rgba(148,163,184,0.25);";
+    uploadBtn.parentElement.insertAdjacentElement("afterend", box);
+  }
+  if (!file || !box) return;
+
+  box.style.display = "block";
+  box.innerHTML = `<div style="padding:12px;font-size:14px;color:#cbd5e1;">Running ResNet-50 disease classification &amp; EffB0 U-Net segmentation on <strong>${escapeHtml(file.name)}</strong>...</div>`;
+
+  const formData = new FormData();
+  formData.append("file", file);
+
+  try {
+    const res = await fetch("/api/oct/analyze?include_images=true", {
+      method: "POST",
+      body: formData,
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.detail || `HTTP ${res.status}`);
+    }
+
+    const cls = data.classification || {};
+    const predictedClass = cls.predicted_class ?? data.predicted_class ?? "N/A";
+    const confidence = cls.confidence ?? data.confidence ?? "N/A";
+    const probs = cls.all_class_probabilities || cls.probabilities || {};
+    const areas = data.segmentation_area_pct || {};
+    const latency = data.latency_seconds || {};
+    const disclaimer =
+      data.disclaimer || "Research prototype only. Not a clinical diagnosis.";
+
+    const overlayB64 = data.images_base64?.overlay_png || "";
+    const summaryB64 = data.images_base64?.summary_card_png || "";
+    const visualB64 = overlayB64 || summaryB64;
+
+    const probBadges = Object.entries(probs)
+      .map(
+        ([k, v]) =>
+          `<span style="padding:3px 8px;border-radius:6px;background:rgba(255,255,255,0.08);font-size:12px;">${escapeHtml(String(k))}: <strong>${escapeHtml(String(v))}%</strong></span>`
+      )
+      .join("");
+
+    const layerItemsHtml = LAYER_CARDS_META.map((meta) => {
+      const pct = matchAreaPct(areas, meta);
+      const ratio = (pct / 100).toFixed(4);
+      const isDarkBg = meta.swatch === "transparent";
+      return `
+        <div style="display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border-radius:10px;background:${isDarkBg ? "rgba(15,23,42,0.85)" : "rgba(30,41,59,0.72)"};border:1px solid rgba(148,163,184,0.16);">
+          <div style="width:18px;height:18px;border-radius:4px;margin-top:2px;flex-shrink:0;background:${meta.swatch};border:${meta.border};"></div>
+          <div style="min-width:0;flex:1;">
+            <div style="font-size:14px;font-weight:700;color:#f8fafc;">
+              ${escapeHtml(meta.title)} — ${pct.toFixed(2)}%
+            </div>
+            <div style="font-size:12px;color:#94a3b8;margin-top:2px;">
+              Color: ${isDarkBg ? "Uncolored (Original Scan)" : "Segmented Layer"} (${escapeHtml(meta.hex)}) • Ratio: ${escapeHtml(ratio)}
+            </div>
+            <div style="font-size:12px;color:#cbd5e1;margin-top:3px;">
+              ${escapeHtml(meta.desc)}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid rgba(148,163,184,0.18);">
+        <div>
+          <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:#94a3b8;">
+            Disease Classification (${escapeHtml(file.name)})
+          </div>
+          <div style="font-size:18px;font-weight:700;color:#f8fafc;margin-top:2px;">
+            ${escapeHtml(String(predictedClass))}
+            <span style="font-size:13px;font-weight:500;color:#38bdf8;">(${escapeHtml(String(confidence))}% confidence)</span>
+          </div>
+          ${probBadges ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">${probBadges}</div>` : ""}
+        </div>
+        <div style="font-size:12px;color:#94a3b8;text-align:right;">
+          <div>Classifier: <strong style="color:#e2e8f0;">${escapeHtml(String(latency.classifier ?? "—"))}s</strong></div>
+          <div>Segmentation: <strong style="color:#e2e8f0;">${escapeHtml(String(latency.segmentation ?? "—"))}s</strong></div>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;align-items:start;">
+        <div>
+          <div style="font-size:16px;font-weight:700;color:#f8fafc;margin-bottom:10px;">
+            Colorized Segmentation Overlay
+          </div>
+          ${
+            visualB64
+              ? `<img src="data:image/png;base64,${visualB64}" alt="Colorized Segmentation Overlay" style="width:100%;border-radius:10px;display:block;border:1px solid rgba(148,163,184,0.22);" />`
+              : `<div style="padding:24px;border-radius:10px;background:rgba(15,23,42,0.8);color:#fbbf24;font-size:13px;">No overlay image returned from backend.</div>`
+          }
+        </div>
+
+        <div>
+          <div style="font-size:16px;font-weight:700;color:#f8fafc;margin-bottom:10px;">
+            Color &amp; Layer Summary
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            ${layerItemsHtml}
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:14px;padding-top:10px;border-top:1px solid rgba(148,163,184,0.16);font-size:11px;color:#fbbf24;">
+        ${escapeHtml(String(disclaimer))}
+      </div>
+    `;
+  } catch (err) {
+    console.error("OCT AI analysis error:", err);
+    box.innerHTML = `<div style="color:#f87171;font-size:13px;">OCT AI analysis failed: ${escapeHtml(err.message)}</div>`;
+  }
+}

@@ -2,9 +2,10 @@ from __future__ import annotations
 import os, uuid
 import hmac
 from fastapi import APIRouter, HTTPException, Header, Request, UploadFile, File, Form
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 from typing import Optional
+from PIL import Image
 from config import UPLOAD_FOLDER, staff_env_credentials
 from models.auth_security import (
     has_validated_staff_role, new_auth_session, verify_password,
@@ -13,7 +14,7 @@ from models.database import (get_all_patients, get_full_record, get_patient, sav
                               update_patient, save_history_field, save_symptom_field,
                               save_appointment_field, get_video_sessions,
                               schedule_video_session, get_staff_account,
-                              get_exam_findings, get_gaze_photos, get_medications,
+                              get_exam_findings, get_gaze_photos, get_medications, get_patient_files,
                               get_patient_file_by_id)
 from staff_portal import (check_login_throttle, clear_login_failures,
                           record_login_failure, require_portal_key)
@@ -22,6 +23,9 @@ from models.pdf_reports import generate_registration_pdf, generate_appointment_p
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
 ALLOWED_REPORT_EXT = {".pdf", ".jpg", ".jpeg", ".png", ".docx"}
+ALLOWED_OCT_EXT = {".jpg", ".jpeg", ".png"}
+MAX_OCT_IMAGE_BYTES = 20 * 1024 * 1024
+MAX_OCT_IMAGE_PIXELS = 40_000_000
 
 
 def _check_password(x_admin_password: Optional[str]):
@@ -215,6 +219,64 @@ async def upload_doctor_report(
     return {"message": "Report uploaded", "original_name": file.filename}
 
 
+@router.post("/patients/{patient_id}/oct")
+async def upload_oct_image(
+    patient_id: int,
+    file: UploadFile = File(...),
+    x_admin_password: Optional[str] = Header(None),
+):
+    _check_password(x_admin_password)
+    if not get_patient(patient_id):
+        raise HTTPException(status_code=404, detail="Patient not found")
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if ext not in ALLOWED_OCT_EXT:
+        raise HTTPException(status_code=400, detail="OCT images must be JPG or PNG")
+
+    image_bytes = await file.read(MAX_OCT_IMAGE_BYTES + 1)
+    if len(image_bytes) > MAX_OCT_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="OCT image must be 20 MB or smaller")
+    try:
+        from io import BytesIO
+        with Image.open(BytesIO(image_bytes)) as image:
+            expected_format = "PNG" if ext == ".png" else "JPEG"
+            if image.format != expected_format or image.width * image.height > MAX_OCT_IMAGE_PIXELS:
+                raise ValueError("Unsupported image format or dimensions")
+            image.verify()
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise HTTPException(status_code=400, detail="Uploaded file is not a valid image") from exc
+
+    folder = os.path.join(UPLOAD_FOLDER, str(patient_id), "oct")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, f"{uuid.uuid4().hex}{ext}")
+    with open(path, "wb") as image_file:
+        image_file.write(image_bytes)
+    file_id = save_file(patient_id, file.filename or f"oct{ext}", path, "oct_image")
+    return {"message": "OCT image uploaded", "file_id": file_id, "original_name": file.filename}
+
+
+@router.get("/patients/{patient_id}/oct/{file_id}")
+async def get_oct_image(
+    patient_id: int,
+    file_id: int,
+    inline: bool = False,
+    x_admin_password: Optional[str] = Header(None),
+):
+    _check_password(x_admin_password)
+    image = get_patient_file_by_id(file_id)
+    if (not image or image.get("patient_id") != patient_id
+            or image.get("file_type") != "oct_image"
+            or not os.path.isfile(image.get("file_path", ""))):
+        raise HTTPException(status_code=404, detail="OCT image not found")
+    ext = os.path.splitext(image["file_path"])[1].lower()
+    media_type = "image/png" if ext == ".png" else "image/jpeg"
+    return FileResponse(
+        image["file_path"],
+        media_type=media_type,
+        filename=f"oct_{patient_id}_{file_id}{ext}",
+        content_disposition_type="inline" if inline else "attachment",
+    )
+
+
 @router.get("/patients/{patient_id}/report/registration")
 async def admin_registration_pdf(patient_id: int, x_admin_password: Optional[str] = Header(None)):
     _check_password(x_admin_password)
@@ -236,7 +298,6 @@ async def admin_exam_pdf(patient_id: int, x_admin_password: Optional[str] = Head
     patient = get_patient(patient_id)
     if not patient:
         raise HTTPException(status_code=404, detail="Patient not found")
-    from models.database import get_exam_findings
     from models.pdf_reports import generate_exam_report_pdf
     pdf_bytes = generate_exam_report_pdf(patient, get_exam_findings(patient_id))
     return Response(content=pdf_bytes, media_type="application/pdf",
@@ -270,12 +331,17 @@ async def create_checkup_report(patient_id: int, x_admin_password: Optional[str]
     from models.pdf_reports import generate_checkup_report_pdf
 
     photo_dir = os.path.join(UPLOAD_FOLDER, str(patient_id), "gaze")
+    oct_images = [
+        file for file in get_patient_files(patient_id)
+        if file.get("file_type") == "oct_image"
+    ]
     pdf_bytes = generate_checkup_report_pdf(
         patient,
         get_exam_findings(patient_id),
         get_gaze_photos(patient_id),
         photo_dir,
         get_medications(patient_id, active_only=False),
+        oct_images,
     )
     report_dir = os.path.join(UPLOAD_FOLDER, str(patient_id), "checkup_report")
     os.makedirs(report_dir, exist_ok=True)

@@ -32,6 +32,9 @@ between dark and light mode — whichever is easier on your eyes.
   with the separate pharmacy account. The pharmacy desk is not inside the
   doctor/admin panel.
 
+From a patient's admin record, upload JPG/PNG OCT scans to view or download them.
+Uploaded OCT scans are also embedded in the generated full checkup PDF.
+
 Set `ADMIN_USERNAME` / `ADMIN_PASSWORD` and `PHARMACY_USERNAME` /
 `PHARMACY_PASSWORD` to different, strong credentials in `backend/.env` (or in
 the hosting provider's environment settings). The pharmacy API has its own
