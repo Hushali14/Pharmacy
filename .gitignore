@@ -9,3 +9,4 @@ dist/
 .venv/
 venv/
 .deps_installed
+replacements.txt

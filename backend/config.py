@@ -1,8 +1,8 @@
 import os
 from dotenv import load_dotenv
 load_dotenv()
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 
-GROQ_API_KEY   = os.getenv("GROQ_API_KEY", "")
 SECRET_KEY     = os.getenv("SECRET_KEY", "")
 DATABASE_URL   = os.getenv("DATABASE_URL")
 DB_BACKEND     = os.getenv("DB_BACKEND", "").strip().lower()
@@ -70,4 +70,5 @@ if not all((
     print("[WARNING] Firebase Web App settings are incomplete — Google/Phone sign-in is disabled")
 # Add this at the very bottom of config.py
 print(f"DEBUG CHECK: Admin Username is [{ADMIN_USERNAME}]")
-print(f"DEBUG CHECK: Admin Password is [{ADMIN_PASSWORD}]")
+
+
