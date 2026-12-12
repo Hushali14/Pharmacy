@@ -1,4 +1,4 @@
-cd backendcd backend<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8"/>
@@ -19,6 +19,88 @@ cd backendcd backend<!DOCTYPE html>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 </head>
 <body>
+
+<!-- Portal Role Switcher Bar -->
+<nav id="nv-portal-switcher" aria-label="Portal Switcher">
+  <div class="nv-switcher-brand">NeuroVista</div>
+  <div class="nv-switcher-links">
+    <a data-role="doctor" href="#">Doctor Portal</a>
+    <a data-role="patient" href="#">Patient Portal</a>
+    <a data-role="pharmacy" href="#">Pharmacy Portal</a>
+  </div>
+</nav>
+
+<style>
+  body {
+    padding-top: 48px;
+  }
+  #nv-portal-switcher {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 20px;
+    background: #0f172a;
+    color: #f8fafc;
+    font-family: system-ui, -apple-system, sans-serif;
+    border-bottom: 1px solid #1e293b;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 9999;
+  }
+  .nv-switcher-brand {
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    font-size: 15px;
+  }
+  .nv-switcher-links {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .nv-switcher-links a {
+    text-decoration: none;
+    color: #cbd5e1;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 500;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .nv-switcher-links a:hover {
+    background: #1e293b;
+    color: #ffffff;
+  }
+  .nv-switcher-links a.active {
+    background: #2563eb;
+    color: #ffffff;
+  }
+</style>
+
+<script>
+  (function () {
+    const match = window.location.pathname.match(/^(\/s\/[^/]+)/);
+    const basePrefix = match ? match[1] : "";
+
+    const routes = {
+      doctor: `${basePrefix}/doctor`,
+      patient: `${basePrefix}/patient`,
+      pharmacy: `${basePrefix}/pharmacy`,
+    };
+
+    const currentPath = window.location.pathname.toLowerCase();
+
+    document.querySelectorAll("#nv-portal-switcher a[data-role]").forEach((link) => {
+      const role = link.getAttribute("data-role");
+      link.href = routes[role];
+      const isPatientRoot = role === "patient" && (currentPath === "/" || currentPath.endsWith("/index.html"));
+      if (isPatientRoot || currentPath.includes(`/${role}`)) {
+        link.classList.add("active");
+      }
+    });
+  })();
+</script>
 
 <main id="landing-screen" class="public-landing" aria-labelledby="landing-title">
   <header class="landing-header">
@@ -97,10 +179,6 @@ cd backendcd backend<!DOCTYPE html>
         <button class="auth-tab active" data-tab="signup" type="button">Create Account</button>
       </div>
 
-      <!-- Google / Phone OTP — the two options that work without a Gmail account,
-           shown above the password form since most rural patients will use one
-           of these instead. Buttons are disabled (with an explanatory title)
-           until firebase-config.js has real project keys filled in. -->
       <div id="firebase-auth-options">
         <button type="button" id="google-signin-btn" class="auth-submit-btn google-btn">
           <span class="g-icon">G</span> Continue with Google
@@ -118,7 +196,6 @@ cd backendcd backend<!DOCTYPE html>
           <button type="button" id="phone-otp-change-number" class="auth-secondary-button" style="width:100%">Use a different number</button>
         </form>
         <p id="firebase-config-status" class="auth-note" role="status"></p>
-        <!-- Invisible reCAPTCHA container Firebase Phone Auth requires -->
         <div id="recaptcha-container"></div>
 
         <div class="auth-divider"><span>or use a username &amp; password</span></div>
@@ -276,11 +353,8 @@ cd backendcd backend<!DOCTYPE html>
   </nav>
 </div>
 
-<!-- ────────────────────────────────────────────────────────────────────────── -->
-<!-- WELCOME SCREEN — shown on first load, auto voice greeting                  -->
-<!-- ────────────────────────────────────────────────────────────────────────── -->
+<!-- WELCOME SCREEN — shown on first load, auto voice greeting -->
 <div id="welcome-screen">
-
   <div>
     <div class="welcome-title">Neuro<span>Vista</span> AI</div>
   </div>
@@ -314,12 +388,7 @@ cd backendcd backend<!DOCTYPE html>
   <p class="welcome-lang-note">🌐 English by default you can change the language anytime from the menu</p>
 </div>
 
-
-<!-- ────────────────────────────────────────────────────────────────────────── -->
-<!-- MAIN APP                                                                    -->
-<!-- ────────────────────────────────────────────────────────────────────────── -->
-
-<!-- Header -->
+<!-- MAIN APP -->
 <header>
   <button id="menu-btn" title="Menu" aria-label="Menu">☰</button>
   <div class="h-logo">🧠</div>
@@ -330,18 +399,11 @@ cd backendcd backend<!DOCTYPE html>
   <div id="backend-dot" title="Backend status"></div>
 </header>
 
-<!-- Module progress bar -->
 <div id="module-bar"><!-- built by JS --></div>
-
-<!-- Age warning (hidden by default) -->
 <div id="age-warning"></div>
 
-<!-- MOBILE + DESKTOP layout -->
 <div id="app-layout">
-
-  <!-- Desktop Sidebar (hidden on mobile) -->
   <div id="sidebar">
-
     <div class="s-card">
       <h3>🔐 Account</h3>
       <div id="account-info" style="color:var(--muted);font-size:12px">Not logged in</div>
@@ -393,13 +455,9 @@ cd backendcd backend<!DOCTYPE html>
         🪪 ID proof: verification only, restricted access
       </div>
     </div>
-
   </div>
 
-  <!-- Chat column -->
   <div id="chat-column">
-
-    <!-- Messages -->
     <div id="chat-box">
       <div class="message assistant">
         <div class="bubble">🙏 Welcome to NeuroVista Eye Care. Please select your language on the welcome screen.</div>
@@ -407,10 +465,8 @@ cd backendcd backend<!DOCTYPE html>
       </div>
     </div>
 
-    <!-- Mic status -->
     <div id="mic-status"></div>
 
-    <!-- Input -->
     <div class="input-wrap">
       <div class="input-row">
         <textarea id="user-input" placeholder="Type or tap 🎙️ to speak..." rows="1" autocomplete="off" autocorrect="on" autocapitalize="sentences"></textarea>
@@ -418,11 +474,8 @@ cd backendcd backend<!DOCTYPE html>
         <button class="icon-btn" id="send-btn" title="Send">➤</button>
       </div>
     </div>
-
-  </div><!-- /chat-column -->
-
-</div><!-- /app-layout -->
-
+  </div>
+</div>
 
 <!-- Mobile: Info FAB + Bottom Sheet -->
 <button id="info-fab" title="Patient info">ℹ️</button>
@@ -491,9 +544,6 @@ cd backendcd backend<!DOCTYPE html>
   </div>
 </div>
 
-<!-- Firebase (Google Sign-In + Phone OTP) — compat build, loaded before
-     firebase-client.js. The public Web App config is read from the backend;
-     username/password login remains available when Firebase is unconfigured. -->
 <script src="https://www.gstatic.com/firebasejs/10.13.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.1/firebase-auth-compat.js"></script>
 <script src="static/js/firebase-config.js?v=2"></script>
@@ -501,7 +551,6 @@ cd backendcd backend<!DOCTYPE html>
 
 <script type="module" src="static/js/app.js?v=7"></script>
 
-<!-- Sync mobile voice toggle with desktop -->
 <script>
   document.getElementById("voice-toggle-mobile")?.addEventListener("change", e => {
     document.getElementById("voice-toggle").checked = e.target.checked;

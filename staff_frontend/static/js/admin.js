@@ -687,17 +687,39 @@ async function octImageBlob(patientId, fileId, inline) {
 }
 
 async function viewOctImage(patientId, fileId) {
+  const cached =
+    octAnalysisCache.get(`${patientId}:${fileId}`) ||
+    octAnalysisCache.get(`${patientId}:latest`) ||
+    (latestOctReportContext && Number(latestOctReportContext.patientId) === Number(patientId)
+      ? latestOctReportContext
+      : null);
+
   const previewWindow = window.open("about:blank", "_blank");
   if (!previewWindow) throw new Error("Allow pop-ups to view the OCT image.");
+
   try {
-    const url = URL.createObjectURL(await octImageBlob(patientId, fileId, true));
-    previewWindow.location.href = url;
-    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    const blob = await octImageBlob(patientId, fileId, true);
+    const rawUrl = URL.createObjectURL(blob);
+    window.setTimeout(() => URL.revokeObjectURL(rawUrl), 60000);
+
+    if (!cached) {
+      previewWindow.location.href = rawUrl;
+      return;
+    }
+
+    const reportHtml = renderOctReportHtml({
+      ...cached,
+      originalDataUrl: cached.originalDataUrl || rawUrl,
+    });
+    previewWindow.document.open();
+    previewWindow.document.write(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/><title>OCT Analysis Report</title><style>body{margin:0;padding:24px;background:#0f172a;color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;}a{color:#38bdf8;font-size:13px;}</style></head><body><div style="max-width:960px;margin:0 auto;">${reportHtml}<p style="margin-top:14px;"><a href="${rawUrl}" target="_blank" rel="noopener">Open raw OCT image</a></p></div></body></html>`);
+    previewWindow.document.close();
   } catch (error) {
     previewWindow.close();
     throw error;
   }
 }
+
 
 async function downloadOctImage(patientId, fileId) {
   const blob = await octImageBlob(patientId, fileId, false);
@@ -1287,7 +1309,7 @@ async function uploadPatientOctImage(patientId) {
     await selectPatient(patientId);
     const refreshedStatus = $("admin-oct-status");
     if (refreshedStatus) refreshedStatus.textContent = `${result.original_name} uploaded.`;
-    await runOctAiAnalysis(file);
+    await runOctAiAnalysis(file, result);
   } catch (error) {
     statusEl.textContent = `Could not upload OCT image: ${error.message}`;
     statusEl.className = "admin-error";
@@ -1350,72 +1372,267 @@ $("admin-theme-btn-login")?.addEventListener("click", toggleAdminTheme);
   applyAdminTheme(saved);
 })();
 
-restoreAdminSession();
-initStaffSetup("admin", document.querySelector("#admin-login .admin-login-card"), showAdminDashboard);
+const octAnalysisCache = new Map();
+let latestOctReportContext = null;
+
 const LAYER_CARDS_META = [
   {
-    key: "Background / Vitreous Space",
-    title: "Background / Vitreous Space",
-    swatch: "transparent",
+    key: "Region 0 (High-Dice)",
+    fallbackKeys: ["region 0", "region_0", "class_0", "layer_0"],
+    title: "Region 0 (High-Dice)",
+    swatch: "#FF5252",
+    border: "none",
+    hex: "#FF5252",
+    desc: "Model-segmented region 0 from EffB0 U-Net output.",
+  },
+  {
+    key: "Region 1 (Med-Dice)",
+    fallbackKeys: ["region 1", "region_1", "class_1", "layer_1"],
+    title: "Region 1 (Med-Dice)",
+    swatch: "#2ECC71",
+    border: "none",
+    hex: "#2ECC71",
+    desc: "Model-segmented region 1 from EffB0 U-Net output.",
+  },
+  {
+    key: "Region 2 (Med-Dice)",
+    fallbackKeys: ["region 2", "region_2", "class_2", "layer_2"],
+    title: "Region 2 (Med-Dice)",
+    swatch: "#3498DB",
+    border: "none",
+    hex: "#3498DB",
+    desc: "Model-segmented region 2 from EffB0 U-Net output.",
+  },
+  {
+    key: "Region 3 (Low-Dice)",
+    fallbackKeys: ["region 3", "region_3", "class_3", "layer_3"],
+    title: "Region 3 (Low-Dice)",
+    swatch: "#F1C40F",
+    border: "none",
+    hex: "#F1C40F",
+    desc: "Model-segmented region 3 from EffB0 U-Net output.",
+  },
+  {
+    key: "Region 4 (Low-Dice)",
+    fallbackKeys: ["region 4", "region_4", "class_4", "layer_4"],
+    title: "Region 4 (Low-Dice)",
+    swatch: "#9B59B6",
+    border: "none",
+    hex: "#9B59B6",
+    desc: "Model-segmented region 4 from EffB0 U-Net output.",
+  },
+  {
+    key: "Background / Base 5",
+    fallbackKeys: ["background", "base 5", "base_5", "class_5"],
+    title: "Background / Base 5",
+    swatch: "#1E1E1E",
     border: "1px solid rgba(148,163,184,0.45)",
-    hex: "#000000",
-    desc: "Uncolored space above the retinal surface",
-  },
-  {
-    key: "Upper Retinal Band (Layer 1)",
-    title: "Upper Retinal Band (Layer 1)",
-    swatch: "#FF595E",
-    border: "none",
-    hex: "#FF595E",
-    desc: "Upper macular layer band traced by the model",
-  },
-  {
-    key: "Mid-Upper Retinal Band (Layer 2)",
-    title: "Mid-Upper Retinal Band (Layer 2)",
-    swatch: "#FFCA3A",
-    border: "none",
-    hex: "#FFCA3A",
-    desc: "Middle-upper retinal contour band",
-  },
-  {
-    key: "Thin Inner Boundary (Layer 3)",
-    title: "Thin Inner Boundary (Layer 3)",
-    swatch: "#8AC926",
-    border: "none",
-    hex: "#8AC926",
-    desc: "Thin band between mid and lower layers",
-  },
-  {
-    key: "Thin Outer Boundary (Layer 4)",
-    title: "Thin Outer Boundary (Layer 4)",
-    swatch: "#1982C4",
-    border: "none",
-    hex: "#1982C4",
-    desc: "Thin outer/choroidal boundary band",
-  },
-  {
-    key: "Deep / Sub-Retinal Region (Layer 5)",
-    title: "Deep / Sub-Retinal Region (Layer 5)",
-    swatch: "#6A4C93",
-    border: "none",
-    hex: "#6A4C93",
-    desc: "Deeper lower region below the segmented retinal bands",
+    hex: "#1E1E1E",
+    desc: "Base / background label 5 outside highlighted foreground regions.",
   },
 ];
 
 function matchAreaPct(areas, meta) {
   if (!areas || typeof areas !== "object") return 0;
   if (areas[meta.key] != null) return Number(areas[meta.key]) || 0;
-  const prefix = meta.title.split("(")[0].trim().toLowerCase();
+  const lowerKey = meta.key.toLowerCase();
+  const prefix = meta.key.split("(")[0].trim().toLowerCase();
   for (const [k, v] of Object.entries(areas)) {
-    if (k.toLowerCase().includes(prefix) || prefix.includes(k.toLowerCase())) {
+    const lk = k.toLowerCase();
+    if (
+      lk === lowerKey ||
+      (prefix && lk.startsWith(prefix)) ||
+      (meta.fallbackKeys || []).some(fk => lk.includes(fk))
+    ) {
       return Number(v) || 0;
     }
   }
   return 0;
 }
 
-async function runOctAiAnalysis(file) {
+function getActiveOctPatient(patientId) {
+  const fromRecord = modelPatientRecord?.patient;
+  if (fromRecord && (!patientId || Number(fromRecord.id) === Number(patientId))) {
+    return fromRecord;
+  }
+  const idToFind = patientId || selectedPatientId;
+  return patientsCache.find(p => Number(p.id) === Number(idToFind)) || null;
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise(resolve => {
+    if (!file) return resolve("");
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onerror = () => resolve("");
+    reader.readAsDataURL(file);
+  });
+}
+
+function buildOctReportData(file, data, patientId, originalDataUrl = "") {
+  const cls = data.classification || {};
+  const predictedClass = cls.predicted_class ?? data.predicted_class ?? "UNAVAILABLE";
+  const confidence = cls.confidence ?? data.confidence ?? "—";
+  const probs = cls.all_class_probabilities || cls.probabilities || {};
+  const areas = data.segmentation_area_pct || {};
+  const latency = data.latency_seconds || {};
+  const patient = getActiveOctPatient(patientId);
+
+  const layerRows = LAYER_CARDS_META.map(meta => ({
+    ...meta,
+    pct: matchAreaPct(areas, meta),
+  }));
+
+  const activeLayers = layerRows.filter(item => item.pct > 0);
+  const activeSummary = activeLayers.length
+    ? activeLayers.map(item => `${item.title}: ${item.pct.toFixed(2)}%`).join(", ")
+    : "No non-zero area percentages reported";
+
+  const probSummary = Object.entries(probs).length
+    ? Object.entries(probs).map(([k, v]) => `${k} ${v}%`).join(", ")
+    : "Per-class probabilities not provided";
+
+  const doctorSummary =
+    `Disease classification output: ${predictedClass} (${confidence}% confidence; class probabilities: ${probSummary}). ` +
+    `Segmentation output: ${activeSummary}. ` +
+    `Execution time: classifier ${latency.classifier ?? "—"}s, segmentation ${latency.segmentation ?? "—"}s.`;
+
+  const patientSummary =
+    `Scan "${file?.name || "OCT scan"}" was processed with NeuroVista's AI models (top model class: ${predictedClass}). ` +
+    `The segmentation image shows model-identified regions for reference only. ` +
+    `This AI output is not a confirmed medical diagnosis and should be reviewed with your ophthalmologist.`;
+
+  const conclusion =
+    `Combined AI outputs report ${predictedClass} (${confidence}% confidence) with segmented coverage across ${activeSummary}. ` +
+    `Verification by a qualified ophthalmologist is required before any clinical decision.`;
+
+  return {
+    fileName: file?.name || "OCT Scan",
+    patientId: patientId || patient?.id || null,
+    patient,
+    predictedClass,
+    confidence,
+    probs,
+    latency,
+    layerRows,
+    doctorSummary,
+    patientSummary,
+    conclusion,
+    disclaimer:
+      data.disclaimer ||
+      "AI predictions are supportive decision-support outputs only and require verification by a qualified ophthalmologist.",
+    overlayB64: data.images_base64?.overlay_png || "",
+    summaryB64: data.images_base64?.summary_card_png || "",
+    originalDataUrl,
+  };
+}
+
+function renderOctReportHtml(report) {
+  const patient = report.patient;
+  const patientInfoText = patient
+    ? `${escapeHtml(patient.child_name || "Unnamed patient")} (#${escapeHtml(String(patient.id ?? report.patientId ?? "—"))} · ${escapeHtml(String(patient.child_age_years ?? "—"))} yrs · ${escapeHtml(patient.child_sex || "—")})`
+    : `Patient #${escapeHtml(String(report.patientId ?? "Not selected"))}`;
+
+  const probBadges = Object.entries(report.probs || {})
+    .map(
+      ([k, v]) =>
+        `<span style="padding:3px 8px;border-radius:6px;background:rgba(255,255,255,0.08);font-size:12px;">${escapeHtml(String(k))}: <strong>${escapeHtml(String(v))}%</strong></span>`
+    )
+    .join("");
+
+  const layerItemsHtml = (report.layerRows || []).map(meta => {
+    const pct = Number(meta.pct) || 0;
+    const ratio = (pct / 100).toFixed(4);
+    const isBase = meta.key === "Background / Base 5";
+    return `
+      <div style="display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border-radius:10px;background:${isBase ? "rgba(15,23,42,0.85)" : "rgba(30,41,59,0.72)"};border:1px solid rgba(148,163,184,0.16);">
+        <div style="width:18px;height:18px;border-radius:4px;margin-top:2px;flex-shrink:0;background:${meta.swatch};border:${meta.border};"></div>
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:14px;font-weight:700;color:#f8fafc;">
+            ${escapeHtml(meta.title)} — ${pct.toFixed(2)}%
+          </div>
+          <div style="font-size:12px;color:#94a3b8;margin-top:2px;">
+            Color: ${isBase ? "Base / Unhighlighted" : "Segmented Layer"} (${escapeHtml(meta.hex)}) • Ratio: ${escapeHtml(ratio)}
+          </div>
+          <div style="font-size:12px;color:#cbd5e1;margin-top:3px;">
+            ${escapeHtml(meta.desc)}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  const visualB64 = report.overlayB64 || report.summaryB64;
+
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid rgba(148,163,184,0.18);">
+      <div>
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:#94a3b8;">
+          Disease Classification (${escapeHtml(report.fileName)}) · ${patientInfoText}
+        </div>
+        <div style="font-size:18px;font-weight:700;color:#f8fafc;margin-top:2px;">
+          ${escapeHtml(String(report.predictedClass))}
+          <span style="font-size:13px;font-weight:500;color:#38bdf8;">(${escapeHtml(String(report.confidence))}% confidence)</span>
+        </div>
+        ${probBadges ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">${probBadges}</div>` : ""}
+      </div>
+      <div style="font-size:12px;color:#94a3b8;text-align:right;">
+        <div>Classifier: <strong style="color:#e2e8f0;">${escapeHtml(String(report.latency.classifier ?? "—"))}s</strong></div>
+        <div>Segmentation: <strong style="color:#e2e8f0;">${escapeHtml(String(report.latency.segmentation ?? "—"))}s</strong></div>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;align-items:start;">
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        ${
+          report.originalDataUrl
+            ? `<div>
+                <div style="font-size:14px;font-weight:700;color:#f8fafc;margin-bottom:8px;">Original OCT Scan</div>
+                <img src="${report.originalDataUrl}" alt="Original OCT Scan" style="width:100%;max-height:260px;object-fit:contain;background:#020617;border-radius:10px;display:block;border:1px solid rgba(148,163,184,0.22);" />
+              </div>`
+            : ""
+        }
+        <div>
+          <div style="font-size:16px;font-weight:700;color:#f8fafc;margin-bottom:10px;">
+            Colorized Segmentation Overlay
+          </div>
+          ${
+            visualB64
+              ? `<img src="data:image/png;base64,${visualB64}" alt="Colorized Segmentation Overlay" style="width:100%;border-radius:10px;display:block;border:1px solid rgba(148,163,184,0.22);" />`
+              : `<div style="padding:24px;border-radius:10px;background:rgba(15,23,42,0.8);color:#fbbf24;font-size:13px;">No overlay image returned from backend.</div>`
+          }
+        </div>
+      </div>
+
+      <div>
+        <div style="font-size:16px;font-weight:700;color:#f8fafc;margin-bottom:10px;">
+          Color &amp; Layer Summary
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          ${layerItemsHtml}
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top:16px;padding-top:12px;border-top:1px solid rgba(148,163,184,0.18);display:grid;gap:8px;">
+      <div style="padding:10px 12px;border-radius:8px;background:rgba(15,23,42,0.85);font-size:12px;color:#e2e8f0;line-height:1.5;">
+        <strong style="color:#38bdf8;">Doctor Summary:</strong> ${escapeHtml(report.doctorSummary)}
+      </div>
+      <div style="padding:10px 12px;border-radius:8px;background:rgba(15,23,42,0.85);font-size:12px;color:#e2e8f0;line-height:1.5;">
+        <strong style="color:#34d399;">Patient Summary:</strong> ${escapeHtml(report.patientSummary)}
+      </div>
+      <div style="padding:10px 12px;border-radius:8px;background:rgba(15,23,42,0.85);font-size:12px;color:#cbd5e1;line-height:1.5;">
+        <strong style="color:#f8fafc;">Conclusion:</strong> ${escapeHtml(report.conclusion)}
+      </div>
+    </div>
+
+    <div style="margin-top:14px;padding-top:10px;border-top:1px solid rgba(148,163,184,0.16);font-size:11px;color:#fbbf24;">
+      ${escapeHtml(String(report.disclaimer))}
+    </div>
+  `;
+}
+
+async function runOctAiAnalysis(file, uploadedMeta = null) {
   const uploadBtn = $("admin-oct-upload-btn");
   let box = document.getElementById("octAiResultBox");
   if (!box && uploadBtn?.parentElement) {
@@ -1427,6 +1644,7 @@ async function runOctAiAnalysis(file) {
   }
   if (!file || !box) return;
 
+  const originalDataUrl = await readFileAsDataUrl(file);
   box.style.display = "block";
   box.innerHTML = `<div style="padding:12px;font-size:14px;color:#cbd5e1;">Running ResNet-50 disease classification &amp; EffB0 U-Net segmentation on <strong>${escapeHtml(file.name)}</strong>...</div>`;
 
@@ -1443,94 +1661,89 @@ async function runOctAiAnalysis(file) {
       throw new Error(data.detail || `HTTP ${res.status}`);
     }
 
-    const cls = data.classification || {};
-    const predictedClass = cls.predicted_class ?? data.predicted_class ?? "N/A";
-    const confidence = cls.confidence ?? data.confidence ?? "N/A";
-    const probs = cls.all_class_probabilities || cls.probabilities || {};
-    const areas = data.segmentation_area_pct || {};
-    const latency = data.latency_seconds || {};
-    const disclaimer =
-      data.disclaimer || "Research prototype only. Not a clinical diagnosis.";
+    const activePatientId = uploadedMeta?.patient_id || selectedPatientId;
+    const report = buildOctReportData(file, data, activePatientId, originalDataUrl);
+    latestOctReportContext = report;
 
-    const overlayB64 = data.images_base64?.overlay_png || "";
-    const summaryB64 = data.images_base64?.summary_card_png || "";
-    const visualB64 = overlayB64 || summaryB64;
+    if (uploadedMeta?.id) {
+      octAnalysisCache.set(`${activePatientId || ""}:${uploadedMeta.id}`, report);
+    }
+    if (activePatientId) {
+      octAnalysisCache.set(`${activePatientId}:latest`, report);
+    }
 
-    const probBadges = Object.entries(probs)
-      .map(
-        ([k, v]) =>
-          `<span style="padding:3px 8px;border-radius:6px;background:rgba(255,255,255,0.08);font-size:12px;">${escapeHtml(String(k))}: <strong>${escapeHtml(String(v))}%</strong></span>`
-      )
-      .join("");
-
-    const layerItemsHtml = LAYER_CARDS_META.map((meta) => {
-      const pct = matchAreaPct(areas, meta);
-      const ratio = (pct / 100).toFixed(4);
-      const isDarkBg = meta.swatch === "transparent";
-      return `
-        <div style="display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border-radius:10px;background:${isDarkBg ? "rgba(15,23,42,0.85)" : "rgba(30,41,59,0.72)"};border:1px solid rgba(148,163,184,0.16);">
-          <div style="width:18px;height:18px;border-radius:4px;margin-top:2px;flex-shrink:0;background:${meta.swatch};border:${meta.border};"></div>
-          <div style="min-width:0;flex:1;">
-            <div style="font-size:14px;font-weight:700;color:#f8fafc;">
-              ${escapeHtml(meta.title)} — ${pct.toFixed(2)}%
-            </div>
-            <div style="font-size:12px;color:#94a3b8;margin-top:2px;">
-              Color: ${isDarkBg ? "Uncolored (Original Scan)" : "Segmented Layer"} (${escapeHtml(meta.hex)}) • Ratio: ${escapeHtml(ratio)}
-            </div>
-            <div style="font-size:12px;color:#cbd5e1;margin-top:3px;">
-              ${escapeHtml(meta.desc)}
-            </div>
-          </div>
-        </div>
-      `;
-    }).join("");
-
-    box.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid rgba(148,163,184,0.18);">
-        <div>
-          <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:#94a3b8;">
-            Disease Classification (${escapeHtml(file.name)})
-          </div>
-          <div style="font-size:18px;font-weight:700;color:#f8fafc;margin-top:2px;">
-            ${escapeHtml(String(predictedClass))}
-            <span style="font-size:13px;font-weight:500;color:#38bdf8;">(${escapeHtml(String(confidence))}% confidence)</span>
-          </div>
-          ${probBadges ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">${probBadges}</div>` : ""}
-        </div>
-        <div style="font-size:12px;color:#94a3b8;text-align:right;">
-          <div>Classifier: <strong style="color:#e2e8f0;">${escapeHtml(String(latency.classifier ?? "—"))}s</strong></div>
-          <div>Segmentation: <strong style="color:#e2e8f0;">${escapeHtml(String(latency.segmentation ?? "—"))}s</strong></div>
-        </div>
-      </div>
-
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;align-items:start;">
-        <div>
-          <div style="font-size:16px;font-weight:700;color:#f8fafc;margin-bottom:10px;">
-            Colorized Segmentation Overlay
-          </div>
-          ${
-            visualB64
-              ? `<img src="data:image/png;base64,${visualB64}" alt="Colorized Segmentation Overlay" style="width:100%;border-radius:10px;display:block;border:1px solid rgba(148,163,184,0.22);" />`
-              : `<div style="padding:24px;border-radius:10px;background:rgba(15,23,42,0.8);color:#fbbf24;font-size:13px;">No overlay image returned from backend.</div>`
-          }
-        </div>
-
-        <div>
-          <div style="font-size:16px;font-weight:700;color:#f8fafc;margin-bottom:10px;">
-            Color &amp; Layer Summary
-          </div>
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            ${layerItemsHtml}
-          </div>
-        </div>
-      </div>
-
-      <div style="margin-top:14px;padding-top:10px;border-top:1px solid rgba(148,163,184,0.16);font-size:11px;color:#fbbf24;">
-        ${escapeHtml(String(disclaimer))}
-      </div>
-    `;
+    box.innerHTML = renderOctReportHtml(report);
   } catch (err) {
     console.error("OCT AI analysis error:", err);
     box.innerHTML = `<div style="color:#f87171;font-size:13px;">OCT AI analysis failed: ${escapeHtml(err.message)}</div>`;
   }
 }
+
+function setNewPatientModalOpen(open) {
+  const modal = $("admin-new-patient-modal");
+  const status = $("admin-new-patient-status");
+  if (!modal) return;
+  modal.hidden = !open;
+  if (status) {
+    status.textContent = "";
+    status.className = "admin-muted";
+  }
+  if (open) {
+    $("admin-new-patient-form")?.reset();
+    modal.querySelector('input[name="child_name"]')?.focus();
+  }
+}
+
+$("admin-new-patient-btn")?.addEventListener("click", () => setNewPatientModalOpen(true));
+$("admin-new-patient-close")?.addEventListener("click", () => setNewPatientModalOpen(false));
+$("admin-new-patient-cancel")?.addEventListener("click", () => setNewPatientModalOpen(false));
+
+$("admin-new-patient-form")?.addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const submitBtn = $("admin-new-patient-submit");
+  const status = $("admin-new-patient-status");
+  const raw = Object.fromEntries(new FormData(form).entries());
+
+  const payload = {
+    child_name: String(raw.child_name || "").trim(),
+    child_dob: String(raw.child_dob || "").trim(),
+    child_sex: raw.child_sex ? String(raw.child_sex).trim() : null,
+    guardian_name: String(raw.guardian_name || "").trim(),
+    guardian_relation: raw.guardian_relation || "Other",
+    phone: String(raw.phone || "").trim(),
+    address: raw.address && String(raw.address).trim() ? String(raw.address).trim() : null,
+    language: raw.language || "en",
+  };
+
+  if (submitBtn) submitBtn.disabled = true;
+  if (status) {
+    status.className = "admin-muted";
+    status.textContent = "Registering patient...";
+  }
+
+  try {
+    const res = await fetch(`${BASE}/patients/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || `HTTP ${res.status}`);
+    }
+
+    setNewPatientModalOpen(false);
+    await Promise.allSettled([loadStats(), loadPatients()]);
+    if (data.patient_id) {
+      await selectPatient(data.patient_id);
+    }
+  } catch (err) {
+    if (status) {
+      status.className = "admin-error";
+      status.textContent = err.message;
+    }
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+  }
+});

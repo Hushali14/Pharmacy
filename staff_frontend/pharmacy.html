@@ -12,6 +12,90 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 </head>
 <body class="admin-body">
+
+<!-- Portal Role Switcher Bar -->
+<nav id="nv-portal-switcher" aria-label="Portal Switcher">
+  <div class="nv-switcher-brand">NeuroVista</div>
+  <div class="nv-switcher-links">
+    <a data-role="doctor" href="#">Doctor Portal</a>
+    <a data-role="patient" href="#">Patient Portal</a>
+    <a data-role="pharmacy" href="#">Pharmacy Portal</a>
+  </div>
+</nav>
+
+<style>
+  body.admin-body {
+    padding-top: 48px;
+  }
+  #nv-portal-switcher {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 20px;
+    background: #0f172a;
+    color: #f8fafc;
+    font-family: system-ui, -apple-system, sans-serif;
+    border-bottom: 1px solid #1e293b;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 9999;
+  }
+  .nv-switcher-brand {
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    font-size: 15px;
+  }
+  .nv-switcher-links {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .nv-switcher-links a {
+    text-decoration: none;
+    color: #cbd5e1;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 500;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .nv-switcher-links a:hover {
+    background: #1e293b;
+    color: #ffffff;
+  }
+  .nv-switcher-links a.active {
+    background: #2563eb;
+    color: #ffffff;
+  }
+</style>
+
+<script>
+  (function () {
+    // Automatically keeps "/s/<token>" prefix if present on Render or localhost
+    const match = window.location.pathname.match(/^(\/s\/[^/]+)/);
+    const basePrefix = match ? match[1] : "";
+
+    // Update these 3 route suffixes if your FastAPI paths use different names
+    const routes = {
+      doctor: `${basePrefix}/doctor`,
+      patient: `${basePrefix}/patient`,
+      pharmacy: `${basePrefix}/pharmacy`,
+    };
+
+    const currentPath = window.location.pathname.toLowerCase();
+
+    document.querySelectorAll("#nv-portal-switcher a[data-role]").forEach((link) => {
+      const role = link.getAttribute("data-role");
+      link.href = routes[role];
+      if (currentPath.includes(`/${role}`)) {
+        link.classList.add("active");
+      }
+    });
+  })();
+</script>
+
   <main id="pharmacy-login">
     <div class="staff-login-layout">
       <aside class="staff-login-visual" aria-label="NeuroVisualis AI clinician-led care">
