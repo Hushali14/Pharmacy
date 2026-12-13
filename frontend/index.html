@@ -23,9 +23,9 @@
 <nav id="nv-portal-switcher" aria-label="Portal Switcher">
   <div class="nv-switcher-brand">NeuroVista</div>
   <div class="nv-switcher-links">
-    <a id="nav-doctor-link" data-role="doctor" href="/s/XKn-FEC0i_jgjbFisYq1VIQan3Itmt23/admin">Doctor Portal</a>
-    <a id="nav-patient-link" data-role="patient" href="/">Patient Portal</a>
-    <a id="nav-pharmacy-link" data-role="pharmacy" href="/s/XKn-FEC0i_jgjbFisYq1VIQan3Itmt23/pharmacy">Pharmacy Portal</a>
+    <a id="nav-doctor-link" data-role="doctor" href="/switch/doctor">Doctor Portal</a>
+    <a id="nav-patient-link" data-role="patient" href="/switch/patient">Patient Portal</a>
+    <a id="nav-pharmacy-link" data-role="pharmacy" href="/switch/pharmacy">Pharmacy Portal</a>
   </div>
 </nav>
 
@@ -79,13 +79,10 @@
 
 <script>
   (function () {
-    const match = window.location.pathname.match(/^(\/s\/[^/]+)/);
-    const basePrefix = match ? match[1] : "/s/XKn-FEC0i_jgjbFisYq1VIQan3Itmt23";
-
     const routes = {
-      doctor: `${basePrefix}/admin`,
-      patient: "/",
-      pharmacy: `${basePrefix}/pharmacy`,
+      doctor: "/switch/doctor",
+      patient: "/switch/patient",
+      pharmacy: "/switch/pharmacy",
     };
 
     const currentPath = window.location.pathname.toLowerCase();
@@ -561,3 +558,4 @@
 
 </body>
 </html>
+
