@@ -12,18 +12,13 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 </head>
 <body class="admin-body">
-<nav class="top-nav">
-  <a id="nav-doctor-link" href="/s/XKn-FEC0i_jgjbFisYq1VIQan3Itmt23/admin">Doctor Portal</a>
-  <a id="nav-patient-link" href="/">Patient Portal</a>
-  <a id="nav-pharmacy-link" href="/s/XKn-FEC0i_jgjbFisYq1VIQan3Itmt23/pharmacy">Pharmacy Portal</a>
-</nav>
 <!-- Portal Role Switcher Bar -->
 <nav id="nv-portal-switcher" aria-label="Portal Switcher">
   <div class="nv-switcher-brand">NeuroVista</div>
   <div class="nv-switcher-links">
-    <a data-role="doctor" href="#">Doctor Portal</a>
-    <a data-role="patient" href="#">Patient Portal</a>
-    <a data-role="pharmacy" href="#">Pharmacy Portal</a>
+    <a id="nav-doctor-link" data-role="doctor" href="/s/XKn-FEC0i_jgjbFisYq1VIQan3Itmt23/admin">Doctor Portal</a>
+    <a id="nav-patient-link" data-role="patient" href="/">Patient Portal</a>
+    <a id="nav-pharmacy-link" data-role="pharmacy" href="/s/XKn-FEC0i_jgjbFisYq1VIQan3Itmt23/pharmacy">Pharmacy Portal</a>
   </div>
 </nav>
 
@@ -77,14 +72,12 @@
 
 <script>
   (function () {
-    // Automatically keeps "/s/<token>" prefix if present on Render or localhost
     const match = window.location.pathname.match(/^(\/s\/[^/]+)/);
-    const basePrefix = match ? match[1] : "";
+    const basePrefix = match ? match[1] : "/s/XKn-FEC0i_jgjbFisYq1VIQan3Itmt23";
 
-    // Update these 3 route suffixes if your FastAPI paths use different names
     const routes = {
-      doctor: `${basePrefix}/doctor`,
-      patient: `${basePrefix}/patient`,
+      doctor: `${basePrefix}/admin`,
+      patient: "/",
       pharmacy: `${basePrefix}/pharmacy`,
     };
 
@@ -93,7 +86,10 @@
     document.querySelectorAll("#nv-portal-switcher a[data-role]").forEach((link) => {
       const role = link.getAttribute("data-role");
       link.href = routes[role];
-      if (currentPath.includes(`/${role}`)) {
+      const isDoctorMatch = role === "doctor" && (currentPath.includes("/doctor") || currentPath.includes("/admin"));
+      const isPatientMatch = role === "patient" && (currentPath === "/" || currentPath.endsWith("/index.html") || currentPath.includes("/patient"));
+      const isPharmacyMatch = role === "pharmacy" && currentPath.includes("/pharmacy");
+      if (isDoctorMatch || isPatientMatch || isPharmacyMatch) {
         link.classList.add("active");
       }
     });
